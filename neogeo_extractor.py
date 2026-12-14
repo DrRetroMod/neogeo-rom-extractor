@@ -119,6 +119,8 @@ MODULES_DIR = PROJECT_FILES_DIR / "game_modules"
 PATCH_DATA_DIR = MODULES_DIR / "patch_data"
 
 BIOS_CODE_DIR = PROJECT_FILES_DIR / "bios"
+# Desktop launches override the writable paths. Modules always stay with the app.
+WORK_DIR = PROJECT_FILES_DIR
 TOOLS_DIR = PROJECT_FILES_DIR / "tools"
 TEMP_DIR = PROJECT_FILES_DIR / "temp"
 BACKUPS_DIR = PROJECT_FILES_DIR / "backups"
@@ -252,14 +254,26 @@ def sanitize_folder_name(value: str) -> str:
     return cleaned or "Unknown Game"
 
 
+def set_work_dir(path: Path) -> None:
+    global WORK_DIR, TEMP_DIR, BACKUPS_DIR, FAILED_DIR, BATCH_LOGS_DIR
+    WORK_DIR = path
+    TEMP_DIR = path / "temp"
+    BACKUPS_DIR = path / "backups"
+    FAILED_DIR = path / "failed"
+    BATCH_LOGS_DIR = path / "logs"
+
+
 def ensure_base_folders(*, include_bios: bool = True) -> None:
-    PROJECT_FILES_DIR.mkdir(parents=True, exist_ok=True)
+    if WORK_DIR == PROJECT_FILES_DIR:
+        MODULES_DIR.mkdir(parents=True, exist_ok=True)
+        PATCH_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        BIOS_CODE_DIR.mkdir(parents=True, exist_ok=True)
+        TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+        for package in (MODULES_DIR, BIOS_CODE_DIR):
+            init = package / "__init__.py"
+            if not init.exists():
+                init.write_text("", encoding="utf-8")
 
-    MODULES_DIR.mkdir(parents=True, exist_ok=True)
-    PATCH_DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-    BIOS_CODE_DIR.mkdir(parents=True, exist_ok=True)
-    TOOLS_DIR.mkdir(parents=True, exist_ok=True)
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
     BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
     FAILED_DIR.mkdir(parents=True, exist_ok=True)
@@ -270,14 +284,6 @@ def ensure_base_folders(*, include_bios: bool = True) -> None:
     if include_bios:
         EXTRACTED_BIOS_DIR.mkdir(parents=True, exist_ok=True)
         MASTER_BIOS_UNZIPPED_DIR.mkdir(parents=True, exist_ok=True)
-
-    module_init_file = MODULES_DIR / "__init__.py"
-    if not module_init_file.exists():
-        module_init_file.write_text("", encoding="utf-8")
-
-    bios_init_file = BIOS_CODE_DIR / "__init__.py"
-    if not bios_init_file.exists():
-        bios_init_file.write_text("", encoding="utf-8")
 
 
 def backup_existing_folder(folder: Path, backup_root: Path) -> Path | None:
@@ -2449,7 +2455,7 @@ def print_paths() -> None:
     print(f"  Modules folder:              {MODULES_DIR}")
     print(f"  Patch data folder:           {PATCH_DATA_DIR}")
     print(f"  BIOS code folder:            {BIOS_CODE_DIR}")
-    print(f"  Tools folder:                {TOOLS_DIR}")
+    print(f"  Working folder:              {WORK_DIR}")
     print(f"  Temp folder:                 {TEMP_DIR}")
     print(f"  Extracted NeoGeo games:      {OUTPUT_DIR}")
     print(f"  Extracted BIOS folder:       {EXTRACTED_BIOS_DIR}")

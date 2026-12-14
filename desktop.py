@@ -238,6 +238,7 @@ def main(action, folder, game_id="", destination="", master="", games_folder="",
     engine.SCAN_ROOT = root
     engine.INCLUDE_SCAN_ROOT = True
     target = Path(destination).resolve()
+    engine.set_work_dir(target / "project_files")
     engine.OUTPUT_DIR = target / "extracted_neogeo_games"
     engine.EXTRACTED_BIOS_DIR = engine.MASTER_BIOS_DIR = target / "extracted_bios"
     engine.MASTER_BIOS_ZIP = engine.MASTER_BIOS_DIR / "neogeo.zip"
@@ -252,7 +253,7 @@ def main(action, folder, game_id="", destination="", master="", games_folder="",
     check(engine.PROJECT_FILES_DIR, tree=True)
     if not target.is_dir() or not os.access(target, os.W_OK | os.X_OK):
         raise ValueError("The save folder is unavailable or read-only. Choose a writable folder.")
-    for directory in (engine.OUTPUT_DIR, engine.MASTER_BIOS_DIR):
+    for directory in (engine.OUTPUT_DIR, engine.MASTER_BIOS_DIR, engine.WORK_DIR):
         check(directory, tree=True)
         if directory.is_symlink() or (directory.exists() and
                 (not directory.is_dir() or not os.access(directory, os.W_OK | os.X_OK))):
@@ -322,7 +323,7 @@ def main(action, folder, game_id="", destination="", master="", games_folder="",
         scan(modules, verbose=False)
 
 
-if __name__ == "__main__":
+def run_cli():
     try:
         main(*sys.argv[1:])
     except engine.Cancelled:
@@ -331,3 +332,7 @@ if __name__ == "__main__":
     except Exception as error:
         print(str(error) or type(error).__name__, file=sys.stderr)
         raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    run_cli()

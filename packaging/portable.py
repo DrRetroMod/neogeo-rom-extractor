@@ -1,23 +1,25 @@
-"""Assemble offline desktop archives using uv runtimes and platform dependencies."""
+"""Build a single desktop download on each target system."""
 import hashlib
+import os
 from pathlib import Path
 import shutil
-import sys
 import subprocess
-import tarfile
+import sys
 import tempfile
-import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 NAME = "Neo Geo Extractor"
-PYTHON = "3.13.18"
+RUNTIME = "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
+RUNTIME_HASH = "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
 
 
-def copy_sources(stage):
-    for name in ("ng_ui.py", "ng_widgets.py", "desktop.py", "neogeo_extractor.py",
-                 "NG-Extract.png", "NG-Extract.icns", "LICENSE", "requirements-desktop.txt", "README.md"):
-        shutil.copyfile(ROOT / name, stage / name)
+def run(*args, **kwargs):
+    subprocess.run(args, check=True, **kwargs)
+
+
+def stage_data(stage):
+    shutil.copyfile(ROOT / "LICENSE", stage / "LICENSE")
     for folder in ("game_modules", "bios", "neogeo"):
         base = Path("project_files") / folder
         for source in (ROOT / base).rglob("*"):
@@ -25,100 +27,98 @@ def copy_sources(stage):
                 dest = stage / source.relative_to(ROOT)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, dest)
-    for name in ("test_desktop.py", "test_ui.py"):
-        (stage / "tests").mkdir(exist_ok=True)
-        shutil.copyfile(ROOT / "tests" / name, stage / "tests" / name)
-    shutil.copytree(ROOT / "packaging", stage / "packaging", ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
-    shutil.copytree(ROOT / "docs/screenshots", stage / "docs/screenshots")
 
 
-def assemble_mac(work):
-    archive = DIST / "Neo-Geo-Extractor-macOS-arm64.zip"
-    runtime = work / "py" / f"cpython-{PYTHON}-macos-aarch64-none"
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
-        stage = Path(tmp) / NAME
-        stage.mkdir()
-        copy_sources(stage)
-        for name in ("build.sh", "Desktop.swift"):
-            shutil.copyfile(ROOT / name, stage / name)
-        app = NAME + ".app"
-        shutil.copytree(ROOT / app, stage / app, ignore=shutil.ignore_patterns(".DS_Store"))
-        shutil.copytree(runtime, stage / "runtime", symlinks=True,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "pip", "pip-*", "pip3*", "share"))
-        (stage / "START HERE.txt").write_text(
-            "Apple silicon, macOS 14 or later. Extract the complete ZIP to a writable folder.\n"
-            "Keep the app beside its runtime, scripts and project_files. Open Neo Geo Extractor.app.\n"
-            "This build is ad-hoc signed and has not been notarized by Apple.\n"
-            "Choose your Games and Save folders. The scan is read-only. Review before extracting.\n"
-            f"Includes CPython {PYTHON}. See runtime/lib/python3.13/LICENSE.txt and\n"
-            "https://github.com/astral-sh/python-build-standalone/releases/tag/20261211\n",
-            encoding="utf-8")
-        subprocess.run(["codesign", "--verify", "--strict", stage / app], check=True)
-        subprocess.run(["ditto", "-c", "-k", "--keepParent", "--norsrc", "--noextattr",
-                        "--noacl", stage, archive], check=True)
-    print(digest(archive), archive.name, flush=True)
+def macos(work, runtime):
+    volume = work / "volume"
+    app = volume / f"{NAME}.app"
+    shutil.copytree(ROOT / app.name, app, ignore=shutil.ignore_patterns(".DS_Store"))
+    worker = app / "Contents/Resources/Worker"
+    worker.mkdir()
+    stage_data(worker)
+    for script in ("desktop.py", "neogeo_extractor.py"):
+        shutil.copyfile(ROOT / script, worker / script)
+    python = worker / "runtime/bin/python3.13"
+    python.parent.mkdir(parents=True)
+    shutil.copy(runtime / "bin/python3.13", python)
+    lib = worker / "runtime/lib"
+    lib.mkdir()
+    shutil.copy(runtime / "lib/libpython3.13.dylib", lib)
+    shutil.copytree(runtime / "lib/python3.13", lib / "python3.13", symlinks=True,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "site-packages", "ensurepip",
+                                                  "idlelib", "tkinter", "_tkinter.*", "test", "tests"))
+    run("codesign", "--force", "--sign", "-", app)
+    run("codesign", "--verify", "--strict", "--deep", app)
+    (volume / "Applications").symlink_to("/Applications")
+    dmg = DIST / "Neo-Geo-Extractor-macOS-arm64.dmg"
+    run("hdiutil", "create", "-ov", "-fs", "HFS+", "-format", "UDZO", "-volname", NAME,
+        "-srcfolder", volume, dmg)
+    run("hdiutil", "verify", dmg)
+    return dmg
 
 
-def digest(archive):
-    with archive.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+def appimage(work, appdir):
+    # Type 2 AppImage = a runtime followed by a SquashFS filesystem.
+    runtime = work / "runtime"
+    run("curl", "--fail", "--location", "--retry", "3", "-o", runtime, RUNTIME)
+    if hashlib.sha256(runtime.read_bytes()).hexdigest() != RUNTIME_HASH:
+        raise ValueError("Unexpected AppImage runtime checksum")
+    (appdir / "AppRun").symlink_to("ng-extract")
+    shutil.copy(ROOT / "NG-Extract.png", appdir / "ng-extract.png")
+    (appdir / ".DirIcon").symlink_to("ng-extract.png")
+    (appdir / "ng-extract.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Neo Geo Extractor\nExec=ng-extract\n"
+        "Icon=ng-extract\nTerminal=false\nCategories=Utility;\n", encoding="utf-8")
+    fs = work / "app.squashfs"
+    run("mksquashfs", appdir, fs, "-noappend", "-all-root", "-comp", "xz", "-no-progress")
+    image = DIST / "Neo-Geo-Extractor-Linux-x64.AppImage"
+    with image.open("wb") as out:
+        for path in (runtime, fs):
+            with path.open("rb") as part:
+                shutil.copyfileobj(part, out)
+    image.chmod(0o755)
+    return image
 
 
-def public_metadata(info):
-    info.uid = info.gid = 0
-    info.uname = info.gname = ""
-    return info
+def qt(work):
+    windows = sys.platform == "win32"
+    data = work / "data"
+    data.mkdir()
+    stage_data(data)
+    shutil.copyfile(ROOT / "NG-Extract.png", data / "NG-Extract.png")
+    shutil.copyfile(ROOT / "packaging/LGPL-3.0.txt", data / "LGPL-3.0.txt")
+    options = ["--onedir"]
+    if windows:
+        from PIL import Image
+        icon = work / "ng.ico"
+        with Image.open(data / "NG-Extract.png") as image:
+            image.save(icon, format="ICO")
+        options = ["--onefile", "--windowed", "--icon", icon]
+    run(sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm", "--noupx",
+        "--name", "ng-extract", "--paths", ROOT, "--specpath", work,
+        "--workpath", work / "build", "--distpath", work / "out",
+        "--add-data", f"{data}:.", *options, ROOT / "packaging/entry.py", cwd=work)
+    if windows:
+        exe = DIST / "Neo-Geo-Extractor-Windows-x64.exe"
+        shutil.copyfile(work / "out/ng-extract.exe", exe)
+        return exe
+    return appimage(work, work / "out/ng-extract")
 
 
-def assemble(work, windows):
-    os_name = "Windows" if windows else "Linux"
-    target = "windows-x86_64-none" if windows else "linux-x86_64-gnu"
-    platform = "win_amd64" if windows else "manylinux_2_28_x86_64"
-    launcher = NAME + (".exe" if windows else "")
-    archive = DIST / f"Neo-Geo-Extractor-{os_name}-x64.{'zip' if windows else 'tar.gz'}"
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
-        stage = Path(tmp) / NAME
-        stage.mkdir()
-        copy_sources(stage)
-        shutil.copy(work / launcher, stage / launcher)
-        (stage / launcher).chmod(0o755)
-        (stage / "START HERE.txt").write_text(
-            f'Extract the entire archive to a writable folder outside your games.\n'
-            f'Open "{launcher}" to start. Keep all files together.\n'
-            'Select a games folder and a separate save folder. Scanning is read-only.\n'
-            'Choose Extract all to review before writing. See README.md for details.\n\n'
-            f'Includes CPython {PYTHON} (python-build-standalone), Qt, PySide6 Essentials and '
-            'Shiboken 6.8.3. Runtime libraries are dynamically loaded and replaceable.\n'
-            'See LICENSE, packaging/LGPL-3.0.txt, the Python license in runtime, and wheel metadata in site-packages.\n'
-            'Sources and component information:\n'
-            'https://github.com/astral-sh/python-build-standalone/releases/tag/20261211\n'
-            'https://download.qt.io/archive/qt/6.8/6.8.3/\n'
-            'https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.8.3\n', encoding="utf-8")
-        runtime = stage / "runtime"
-        shutil.copytree(work / "py" / f"cpython-{PYTHON}-{target}", runtime, symlinks=True,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "pip", "pip-*", "Scripts",
-                                                     "python" if windows else "share"))
-        site = runtime / ("Lib" if windows else "lib/python3.13") / "site-packages"
-        for package in ("PySide6_Essentials", "shiboken6"):
-            wheel, = (work / "wheels").glob(f"{package}-6.8.3-*-{platform}.whl")
-            with zipfile.ZipFile(wheel) as z:
-                z.extractall(site)
-        if windows:
-            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as z:
-                for path in sorted(stage.rglob("*")):
-                    if path.is_file():
-                        z.write(path, path.relative_to(tmp))
+def main():
+    DIST.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        if sys.platform == "darwin":
+            artifact = macos(work, Path(sys.argv[1]).resolve())
         else:
-            with tarfile.open(archive, "w:gz", compresslevel=5) as tar:
-                tar.add(stage, arcname=NAME, filter=public_metadata)
-    print(digest(archive), archive.name, flush=True)
+            artifact = qt(work)
+            env = dict(os.environ, QT_QPA_PLATFORM="offscreen", APPIMAGE_EXTRACT_AND_RUN="1")
+            run(artifact, "--self-test", cwd=work, env=env, timeout=120)
+            print("Packaged app passed the scan and copy test.")
+        with artifact.open("rb") as f:
+            print(hashlib.file_digest(f, "sha256").hexdigest(), artifact.name)
 
 
 if __name__ == "__main__":
-    DIST.mkdir(exist_ok=True)
-    work = Path(sys.argv[1]).resolve()
-    if "--mac" in sys.argv:
-        assemble_mac(work)
-    else:
-        assemble(work, windows=True)
-        assemble(work, windows=False)
+    main()

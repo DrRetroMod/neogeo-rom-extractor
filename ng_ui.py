@@ -199,7 +199,11 @@ class Extractor(QMainWindow):
         for path in ["extracted_neogeo_games", "extracted_bios", "project_files/logs",
                      "project_files/backups", "project_files/failed", "project_files/game_modules"]:
             menu.addAction(path, lambda checked=False, p=path: self.open_folder(p))
-        menu.addAction("Extractor folder", lambda: self.open_path(self.root))
+        app_folder = self.root
+        if getattr(sys, "frozen", False):
+            app_folder = Path(os.environ.get("APPIMAGE", sys.executable) if sys.platform == "linux"
+                              else sys.executable).parent
+        menu.addAction("Extractor folder", lambda: self.open_path(app_folder))
         folders.setMenu(menu)
         row.addWidget(folders)
         right.addWidget(self.actions)
@@ -281,7 +285,7 @@ class Extractor(QMainWindow):
             self.message("Couldn’t open this location", str(path))
 
     def open_folder(self, relative):
-        base = self.root if relative.startswith("project_files") else Path(self.paths[1])
+        base = self.root if relative == "project_files/game_modules" else Path(self.paths[1])
         folder = base / relative
         self.open_path(folder if folder.is_dir() else base)
 
@@ -558,8 +562,9 @@ class Extractor(QMainWindow):
         if action == "one":
             self.outcomes.pop(game, None)
         self.refresh()
-        args = ["-E", "-s", "-B", "-u", "-X", "utf8", str(self.root / "desktop.py"), action,
-                source or self.paths[0], game, target or self.paths[1], master, self.paths[0]]
+        args = (["--worker"] if getattr(sys, "frozen", False) else
+                ["-E", "-s", "-B", "-u", "-X", "utf8", str(self.root / "desktop.py")])
+        args.extend([action, source or self.paths[0], game, target or self.paths[1], master, self.paths[0]])
         if action in WRITES:
             args.extend(["--cancellable", "--cancel-pipe"])
         if action == "all" and not self.bios_check.isChecked():
@@ -673,7 +678,7 @@ class Extractor(QMainWindow):
             if self.games:
                 self.run("scan")
                 return
-            warning = ("No game modules found", "Keep the app beside desktop.py, neogeo_extractor.py and project_files.")
+            warning = ("No game modules found", "Reinstall the app to restore the bundled game modules.")
             self.status.setText(warning[0])
         elif action == "preview":
             preview = True

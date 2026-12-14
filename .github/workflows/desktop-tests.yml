@@ -1,13 +1,14 @@
 name: Desktop builds and tests
 on:
   push:
-    branches: [main, codex/macos-desktop]
+    branches: [main, codex/macos-desktop, codex/single-file-builds]
   workflow_dispatch:
   pull_request:
     paths:
       - '*.py'
       - 'project_files/**'
       - 'tests/**'
+      - 'packaging/**'
       - 'requirements-desktop.txt'
       - '.github/workflows/desktop-tests.yml'
 
@@ -19,9 +20,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04]
+        include:
+          - os: windows-latest
+            name: Windows-x64
+            extension: exe
+          - os: ubuntu-24.04
+            name: Linux-x64
+            extension: AppImage
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: '1'
@@ -31,33 +38,15 @@ jobs:
         with:
           python-version: '3.13'
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0
-      - run: python -m pip install -r requirements-desktop.txt
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0 squashfs-tools
+      - run: python -m pip install -r packaging/requirements-build.txt
       - run: python -B -m unittest discover -s tests -v
-
-  portable:
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - run: sh packaging/build.sh
-      - name: Check both archives
-        run: |
-          unzip -tq dist/Neo-Geo-Extractor-Windows-x64.zip
-          tar -tzf dist/Neo-Geo-Extractor-Linux-x64.tar.gz > /dev/null
+      - name: Build and smoke-test the packaged application
+        run: python -B packaging/portable.py
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
-          name: Windows-x64
-          path: dist/Neo-Geo-Extractor-Windows-x64.zip
-          compression-level: 0
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Linux-x64
-          path: dist/Neo-Geo-Extractor-Linux-x64.tar.gz
+          name: ${{ matrix.name }}
+          path: dist/Neo-Geo-Extractor-${{ matrix.name }}.${{ matrix.extension }}
           compression-level: 0
           if-no-files-found: error

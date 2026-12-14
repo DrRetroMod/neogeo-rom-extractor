@@ -109,6 +109,17 @@ class DesktopTests(unittest.TestCase):
             self.assertIn("read-only", proc.stderr)
         self.assertFalse(list(self.source.iterdir()))
 
+    def test_work_folder_cannot_link_to_games(self):
+        link = self.target / "project_files"
+        try:
+            link.symlink_to(self.source, target_is_directory=True)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Symlinks unavailable")
+            raise
+        self.invoke("all", expect_error=True)
+        self.assertEqual(list(self.source.iterdir()), [])
+
     def test_nested_output_links_cannot_modify_originals(self):
         original = self.source / "sp_4s.bin"
         original.write_bytes(b"original")
@@ -427,7 +438,10 @@ def run_custom_converter(*, source_folder, output_folder, **kwargs):
         batch = self.extraction_report("all")
         self.assertEqual(len(batch["outcomes"]), 31)
         self.assertTrue(Path(batch["report"]).is_file())
-        backups = self.tool / "project_files/backups"
+        self.assertTrue(Path(batch["report"]).is_relative_to(self.target / "project_files/logs"))
+        for name in ("temp", "backups", "failed", "logs", "tools"):
+            self.assertFalse((self.tool / "project_files" / name).exists())
+        backups = self.target / "project_files/backups"
         self.assertEqual(len(list(backups.rglob("fixture.zip"))), 1)
         (folder / "input").write_bytes(b"bad!")
         failed_batch = self.extraction_report("all")

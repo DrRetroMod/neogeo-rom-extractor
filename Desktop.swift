@@ -1,7 +1,9 @@
 import SwiftUI
 import AppKit
 
-let home = Bundle.main.bundleURL.deletingLastPathComponent()
+let appFolder = Bundle.main.bundleURL.deletingLastPathComponent()
+let bundledWorker = Bundle.main.resourceURL!.appendingPathComponent("Worker", isDirectory:true)
+let home = FileManager.default.fileExists(atPath:bundledWorker.path) ? bundledWorker : appFolder
 let arcadeOrange = Color(red: 1, green: 0.55, blue: 0.16)
 let ink = Color(red: 0.065, green: 0.079, blue: 0.11)
 
@@ -321,7 +323,7 @@ struct Notice: Identifiable {
                 else if action == "library" {
                     if games.isEmpty {
                         status = "No game modules loaded"
-                        notice = Notice(status, "Keep the app beside desktop.py, neogeo_extractor.py and the project_files folder.")
+                        notice = Notice(status, "Reinstall the app to restore the bundled game modules.")
                     } else { startScan = true }
                 }
                 else if let completed {
@@ -352,7 +354,7 @@ struct Notice: Identifiable {
             } catch {
                 status = "Error · See activity"
                 log += error.localizedDescription
-                notice = Notice("Couldn’t start the extractor", error.localizedDescription + "\n\nKeep the app, runtime and desktop scripts together. Source builds need the Python 3.13 framework.")
+                notice = Notice("Couldn’t start the extractor", error.localizedDescription + "\n\nReinstall the app to restore its bundled runtime. Source builds need the Python 3.13 framework.")
             }
         }
     }
@@ -778,12 +780,12 @@ struct Screen: View {
                 Divider()
                 ForEach(["extracted_neogeo_games","extracted_bios","project_files/logs","project_files/backups","project_files/failed","project_files/game_modules"],id:\.self) { path in
                     Button(path) {
-                        let base = path.hasPrefix("extracted_") ? m.destination : home
+                        let base = path == "project_files/game_modules" ? home : m.destination
                         let url = base.appendingPathComponent(path)
                         NSWorkspace.shared.open(FileManager.default.fileExists(atPath:url.path) ? url : base)
                     }
                 }
-                Button("Extractor folder") { NSWorkspace.shared.open(home) }
+                Button("Extractor folder") { NSWorkspace.shared.open(appFolder) }
             }.fixedSize()
         }.controlSize(.regular).padding(.horizontal,12).padding(.vertical,8).disabled(!m.ready)
     }
