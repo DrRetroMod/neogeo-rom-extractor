@@ -38,11 +38,19 @@ jobs:
         with:
           python-version: '3.13'
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0 squashfs-tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xkb1 \
+            libxcb-keysyms1 libxcb-shape0 libxcb-icccm4 squashfs-tools xvfb xauth
       - run: python -m pip install -r packaging/requirements-build.txt
       - run: python -B -m unittest discover -s tests -v
       - name: Build and smoke-test the packaged application
         run: python -B packaging/portable.py
+      - name: Test the AppImage on a virtual X11 desktop
+        if: runner.os == 'Linux'
+        run: xvfb-run -a dist/Neo-Geo-Extractor-Linux-x64.AppImage --appimage-extract-and-run --self-test
+        env:
+          QT_QPA_PLATFORM: xcb
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:

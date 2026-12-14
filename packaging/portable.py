@@ -70,7 +70,7 @@ def appimage(work, appdir):
         "[Desktop Entry]\nType=Application\nName=Neo Geo Extractor\nExec=ng-extract\n"
         "Icon=ng-extract\nTerminal=false\nCategories=Utility;\n", encoding="utf-8")
     fs = work / "app.squashfs"
-    run("mksquashfs", appdir, fs, "-noappend", "-all-root", "-comp", "xz", "-no-progress")
+    run("mksquashfs", appdir, fs, "-noappend", "-all-root", "-comp", "zstd", "-no-progress")
     image = DIST / "Neo-Geo-Extractor-Linux-x64.AppImage"
     with image.open("wb") as out:
         for path in (runtime, fs):

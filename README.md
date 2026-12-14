@@ -1,8 +1,8 @@
 # <img src="NG-Extract.png" alt="NG Extract" width="64" height="64" align="middle"> Neo Geo ROM Extractor
 
-**New in [v1.3.0](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.3.0) · The first desktop UI for macOS, Windows and Linux**
+**[v1.3.1](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.3.1) · One download per platform. No separate Python installation.**
 
-With this major update, you can manage your collection without opening a terminal. Choose your folders, see which games already contain ROM ZIPs and track each game’s progress in the sidebar. You can rebuild MAME sets from [30 supported Neo Geo PC games](#currently-supported-games) you own, copy existing ZIPs and collect BIOS files.
+The [first desktop UI](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.3.0) lets you rebuild MAME sets from [30 supported Neo Geo PC games](#currently-supported-games) you own, copy existing ZIPs and collect BIOS files. Choose your folders and follow each game’s progress in the sidebar.
 
 [Get the app](#get-the-app) · [First scan](#first-scan) · [Copy existing ZIPs](#copy-existing-zips) · [BIOS](#collect-loose-bios-files) · [Build from source](#build-from-source) · [Command line](#command-line)
 
@@ -19,21 +19,23 @@ With this major update, you can manage your collection without opening a termina
 
 ## Get the app
 
-> **Windows and Linux builds still need manual testing.** Automated tests passed on Windows and Ubuntu. The packaged apps have yet to be checked on those systems. Please [report any issues](https://github.com/DrRetroMod/neogeo-rom-extractor/issues) with your OS version and the steps to reproduce them.
-
-| Platform | Download | Open |
+| Platform | Download | How to open |
 | --- | --- | --- |
-| macOS 14 and later, Apple silicon | [macOS ZIP](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.0/Neo-Geo-Extractor-macOS-arm64.zip) | `Neo Geo Extractor.app` |
-| Windows 10 and later, x64 · **Untested** | [Windows ZIP](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.0/Neo-Geo-Extractor-Windows-x64.zip) | `Neo Geo Extractor.exe` |
-| Linux desktop, x86-64 · **Untested** | [Linux tar.gz](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.0/Neo-Geo-Extractor-Linux-x64.tar.gz) | `Neo Geo Extractor` |
+| macOS 14+, Apple silicon | [macOS DMG](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.1/Neo-Geo-Extractor-macOS-arm64.dmg) | Open the disk image, drag **Neo Geo Extractor** to **Applications** and eject the image. |
+| Windows 10+, x64 | [Windows EXE](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.1/Neo-Geo-Extractor-Windows-x64.exe) | Save the executable where you want to keep it and double-click it. |
+| Linux desktop, x86-64 | [Linux AppImage](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.1/Neo-Geo-Extractor-Linux-x64.AppImage) | In file properties, allow execution as a program, then open the AppImage. |
 
-**Extract the whole archive** to a writable location outside your games folder. Keep the app, runtime, scripts and `project_files/` together. All three downloads include Python. The Windows and Linux builds also include Qt.
+> **Windows and Linux still need manual testing.** Automated checks run on Windows and Ubuntu. Please [report any problems](https://github.com/DrRetroMod/neogeo-rom-extractor/issues) with your OS version and the steps to reproduce them.
 
-- **Windows** may show a warning because the launcher is unsigned.
-- **Linux** needs a glibc-based distribution with a graphical session, OpenGL and the X11 or Wayland libraries for Qt. Extract the `.tar.gz` with file permissions intact. On Debian and Ubuntu, `libxcb-cursor0` supplies the XCB cursor library.
+Each download includes the runtime and game modules. No support files need to sit beside the app. Keep the app outside your Games folder.
+
 - **macOS** may block the app because it is ad-hoc signed and has not been notarized by Apple.
+- **Windows** may warn about the unsigned executable. It unpacks its runtime to a temporary folder on launch.
+- **Linux** needs a glibc-based distribution, a graphical session, OpenGL and Qt-compatible X11 or Wayland libraries. If FUSE is unavailable, run `./Neo-Geo-Extractor-Linux-x64.AppImage --appimage-extract-and-run` from its directory.
 
-[Release notes](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.3.0) · [SHA-256 checksums](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.0/SHA256SUMS.txt)
+**Upgrading from v1.3.0?** Keep the previous folder until you’ve checked `project_files/backups/`, `project_files/failed/` and `project_files/logs/` for anything you want to keep. The new app puts these folders under **Save folder**. It leaves earlier backups in place.
+
+[Release notes](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.3.1) · [SHA-256 checksums](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.1/SHA256SUMS.txt)
 
 ## First scan
 
@@ -99,8 +101,8 @@ Click **Cancel** to stop, or quit the app and choose **Cancel and Quit**. An act
 | --- | --- |
 | Save folder → `extracted_neogeo_games/` | Rebuilt sets, copied ZIPs and per-game logs |
 | Save folder → `extracted_bios/` | Shared BIOS collection |
-| App folder → `project_files/backups/` | Previous game results moved aside before replacement |
-| App folder → `project_files/` → `logs/`, `failed/` and `temp/` | Batch logs, failure reports and temporary files |
+| Save folder → `project_files/backups/` | Previous game results moved aside before replacement |
+| Save folder → `project_files/` → `logs/`, `failed/` and `temp/` | Batch logs, failure reports and temporary files |
 
 If a game fails, check **Folders → project_files/backups** for earlier results. **Folders → Show all paths** lists the working directories in Activity.
 
@@ -180,7 +182,12 @@ sh build.sh
 
 Run `python -B -m unittest discover -s tests -v` with the virtual environment activated, or use `python3.13` on macOS. The tests use temporary files. Qt integration tests run offscreen when PySide6 is installed and are skipped otherwise.
 
-On macOS or Linux, `sh packaging/build.sh` downloads the two Python runtimes, Qt wheels and cross-compiler into a temporary directory, then creates the Windows and Linux archives under `dist/`. On Apple silicon, `sh packaging/build-mac.sh` rebuilds the app and creates the macOS ZIP with its own Python runtime. The builds exclude user settings, games, logs, backups and extracted files.
+### Build the downloads
+
+Build on each target system using Python 3.13. The output goes into `dist/`.
+
+- **Windows x64 and Linux x86-64** · Activate your virtual environment, install the build dependencies with `python -m pip install -r packaging/requirements-build.txt`, then run `python -B packaging/portable.py`. On Linux, install `curl` and `squashfs-tools` first. The build launches the packaged app offscreen and checks scanning and copying with temporary files.
+- **Apple silicon** · Run `sh packaging/build-mac.sh` to compile the SwiftUI app, bundle Python and the worker, sign locally and create the DMG.
 
 ## Currently Supported Games
 
@@ -244,12 +251,7 @@ Collection/
     └── extracted_bios/
 ```
 
-The command-line extractor uses the Python standard library. From the extractor directory, use the bundled runtime or [install Python](https://www.python.org/downloads/) 3.10 or newer for a source checkout.
-
-| Platform | Bundled runtime | System Python |
-| --- | --- | --- |
-| Windows PowerShell | `.\runtime\python.exe neogeo_extractor.py` | `py neogeo_extractor.py` |
-| macOS or Linux | `./runtime/bin/python3.13 neogeo_extractor.py` | `python3 neogeo_extractor.py` |
+For the optional CLI, [download the source](https://github.com/DrRetroMod/neogeo-rom-extractor/archive/refs/tags/v1.3.1.zip) and use [Python](https://www.python.org/downloads/) 3.10 or newer. The CLI uses the standard library. In the directory containing `neogeo_extractor.py`, run `py neogeo_extractor.py` on Windows or `python3 neogeo_extractor.py` on macOS and Linux.
 
 Run the command by itself to open the interactive menu, or append one option. For example, `python3 neogeo_extractor.py --dry-run` checks which games are available.
 
@@ -296,7 +298,7 @@ This repository does not include:
 
 ## Third-party software
 
-All three release archives include CPython. Windows and Linux also bundle Qt, PySide6 Essentials and Shiboken. See `START HERE.txt` in each archive for component and licence information. The macOS interface uses SwiftUI. The original command-line extractor runs independently of these desktop interfaces.
+All three downloads include CPython. The macOS interface uses SwiftUI. Windows and Linux bundle Qt, PySide6 Essentials and Shiboken 6.8.3 using PyInstaller. See the [Qt sources](https://download.qt.io/archive/qt/6.8/6.8.3/), [Qt for Python sources](https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.8.3), [LGPL licence](packaging/LGPL-3.0.txt) and [build scripts](packaging/). Linux uses the [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108).
 
 ## Credits and Acknowledgements
 
