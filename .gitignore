@@ -33,3 +33,6 @@ batch_logs/
 
 # Local notes / scratch
 scratch/neogeo_extractor copy.py
+
+# Portable desktop builds
+/dist/

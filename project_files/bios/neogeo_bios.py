@@ -49,6 +49,7 @@ import zlib
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 
 NEOGEO_BIOS_ZIP_NAME = "neogeo.zip"
@@ -233,6 +234,7 @@ def _same_confirmed_bios(path: Path, bios_name: str) -> bool:
 def scan_for_neogeo_bios(
     scan_root: str | os.PathLike[str],
     *skip_dirs: str | os.PathLike[str] | None,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> list[BiosMatch]:
     """
     Scan scan_root recursively and return confirmed neogeo.zip BIOS matches.
@@ -248,6 +250,8 @@ def scan_for_neogeo_bios(
         return []
 
     for path in root.rglob("*"):
+        if check_cancelled:
+            check_cancelled()
         if not path.is_file():
             continue
 
@@ -315,6 +319,7 @@ def rebuild_neogeo_zip(bios_output_dir: str | os.PathLike[str]) -> Path | None:
 def scan_for_non_standard_extra_bios(
     scan_root: str | os.PathLike[str],
     *skip_dirs: str | os.PathLike[str] | None,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> list[Path]:
     root = Path(scan_root).resolve()
     resolved_skip_dirs = [Path(d).resolve() for d in skip_dirs if d is not None]
@@ -324,6 +329,8 @@ def scan_for_non_standard_extra_bios(
         return []
 
     for path in root.rglob("*"):
+        if check_cancelled:
+            check_cancelled()
         if not path.is_file():
             continue
 
@@ -363,7 +370,8 @@ def _copy_extra_bios_files(
                 skipped_existing.append(source_path.name)
                 continue
 
-        shutil.copy2(source_path, destination)
+        # External drive flags may be invalid on the destination filesystem.
+        shutil.copyfile(source_path, destination)
         new_files.append(source_path.name)
 
     return new_files, skipped_existing
@@ -406,7 +414,7 @@ def _write_or_copy_match(match: BiosMatch, destination: Path) -> None:
     if match.data is not None:
         destination.write_bytes(match.data)
     else:
-        shutil.copy2(match.source_path, destination)
+        shutil.copyfile(match.source_path, destination)
 
 def _copy_matches_to_game_bios(
     matches: list[BiosMatch],
@@ -482,6 +490,7 @@ def collect_neogeo_bios(
     master_bios_output_dir: str | os.PathLike[str] | None = None,
     *,
     verbose: bool = True,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> BiosCollectResult:
     """
     Collect confirmed raw Neo Geo BIOS files after one individual game extraction.
@@ -501,9 +510,12 @@ def collect_neogeo_bios(
     game_bios_dir = Path(game_bios_output_dir)
     master_bios_dir = Path(master_bios_output_dir) if master_bios_output_dir is not None else None
 
-    matches = scan_for_neogeo_bios(scan_root, game_bios_dir, master_bios_dir)
+    matches = scan_for_neogeo_bios(scan_root, game_bios_dir, master_bios_dir, check_cancelled=check_cancelled)
 
-    extra_paths = scan_for_non_standard_extra_bios(scan_root, game_bios_dir, master_bios_dir)
+    extra_paths = scan_for_non_standard_extra_bios(scan_root, game_bios_dir, master_bios_dir, check_cancelled=check_cancelled)
+
+    if check_cancelled:
+        check_cancelled()
 
     game_new_files, game_replaced_files, game_skipped_existing, game_conflicts = _copy_matches_to_game_bios(
         matches,

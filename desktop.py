@@ -1,5 +1,9 @@
-"""Data interface for the macOS app. Extraction stays in the original engine."""
+"""Data interface for the desktop apps. Extraction stays in the original engine."""
+import _thread
 import json
+import os
+import signal
+import stat
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -12,6 +16,52 @@ def emit(**data):
     print("@desktop " + json.dumps(data, default=str), flush=True)
 
 
+def protect_inputs(roots):
+    """Keep the desktop worker's writes out of the game and tool input trees."""
+    protected = {root.resolve() for root in roots}
+    identities = set()
+    for root in protected:
+        if root.exists():
+            info = root.stat()
+            identities.add((info.st_dev, info.st_ino))
+
+    def check(path, *, tree=False):
+        path = Path(os.fsdecode(path)).resolve()
+        if tree and any(root.is_relative_to(path) for root in protected):
+            raise ValueError("This destination contains your game files. Choose a separate folder.")
+        # Check filesystem identities as well as names for case-insensitive volumes.
+        for part in (path, *path.parents):
+            if part in protected:
+                raise ValueError("The games folder is read-only. Choose a save location outside it.")
+            try:
+                info = part.stat()
+            except FileNotFoundError:
+                continue
+            if (info.st_dev, info.st_ino) in identities:
+                raise ValueError("The games folder is read-only. Choose a save location outside it.")
+            if part == path and stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                raise ValueError(f"Cannot safely overwrite a hard-linked file: {path}")
+
+    # Each desktop action runs in its own Python process. Check actual write
+    # targets too, including links inside previously created output directories.
+    def guard(event, args):
+        if event == "open":
+            path, _, flags = args
+            if not isinstance(path, int) and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
+                check(path)
+        elif event in ("os.mkdir", "os.remove", "os.rmdir", "os.chmod", "os.utime", "os.chflags"):
+            if not isinstance(args[0], int) and os.path.isabs(args[0]):
+                check(args[0])
+        elif event == "shutil.rmtree":
+            check(args[0], tree=True)
+        elif event == "os.rename":
+            check(args[0], tree=True)
+            check(args[1], tree=True)
+
+    sys.addaudithook(guard)
+    return check
+
+
 def zip_inventory(names, detected=None):
     rows = []
     if detected is None:
@@ -22,22 +72,22 @@ def zip_inventory(names, detected=None):
         paths = engine.find_zip_files_under(folder)
         eligible = any(p.name.casefold() == "neogeo.zip" for p in paths)
         for path in paths:
-            bios = path.name.casefold() == "neogeo.zip"
+            bios = path.name.casefold() in engine.BIOS_ARCHIVES
             known = path.stem.casefold() in names
             if not eligible and not known:
                 continue
             target = engine.OUTPUT_DIR / engine.sanitize_folder_name(title)
-            if bios:
+            if path.name.casefold() == "neogeo.zip":
                 target /= "bios"
             rows.append(dict(path=str(path), kind="BIOS" if bios else "ROM name match" if known else "Other ZIP",
                              destination=str(target) if eligible else None,
                              reason=None if eligible else f"No neogeo.zip under {folder.name}"))
     if detected is not None:
         return rows
-    for path in engine.SCAN_ROOT.glob("*.zip", case_sensitive=False):
+    for path in engine.SCAN_ROOT.glob("*.[zZ][iI][pP]"):
         if path.is_file() and path.stem.casefold() in names:
             rows.append(dict(path=str(path), kind="ROM name match", destination=None,
-                             reason="At source root. Only subfolders are collected."))
+                             reason="At the top of the games folder. Only subfolders are collected."))
     return rows
 
 
@@ -53,7 +103,7 @@ def scan(modules, verbose=True):
             sources.setdefault(path.stem.casefold(), path)
     emit(inventory=rows)
     outputs = {}
-    for path in engine.OUTPUT_DIR.rglob("*.zip", case_sensitive=False):
+    for path in engine.OUTPUT_DIR.rglob("*.[zZ][iI][pP]"):
         if path.stem.casefold() in names and path.is_file():
             outputs.setdefault(path.stem.casefold(), path)
     for module, result in zip(modules, results):
@@ -65,14 +115,11 @@ def scan(modules, verbose=True):
             for path in matches.values():
                 print(f"{label} (filename match only): {path}")
     count = sum(r.found for r in results)
-    source_label = "game source" if count == 1 else "game sources"
+    source_label = "game to extract" if count == 1 else "games to extract"
     zip_label = "existing ROM ZIP" if len(sources) == 1 else "existing ROM ZIPs"
-    summary = f"{count} {source_label} · {len(sources)} {zip_label} · {len(outputs)} already in output"
+    summary = f"{count} {source_label} · {len(sources)} {zip_label} · {len(outputs)} already saved"
     if not count and not sources:
-        summary = f"No supported games found · {len(outputs)} already in output"
-    ready = sum(bool(row["destination"]) for row in rows)
-    if ready:
-        summary += f" · {ready} to copy incl. BIOS"
+        summary = f"No supported games found · {len(outputs)} already saved"
     emit(summary=summary)
 
 
@@ -100,7 +147,7 @@ def convert_one(modules, game_id, source, output):
     emit(completed=f"Created {output.name}", reveal=output)
 
 
-def bios_only(source, destination, master):
+def bios_only(source, destination, master, cancel):
     if engine.collect_neogeo_bios is None:
         raise RuntimeError(engine.BIOS_IMPORT_ERROR)
     targets = [destination] + ([master] if master else [])
@@ -108,40 +155,71 @@ def bios_only(source, destination, master):
         raise ValueError("The BIOS source must be outside its output folders.")
     if master and (master.is_relative_to(destination) or destination.is_relative_to(master)):
         raise ValueError("Choose separate game and master BIOS folders.")
-    result = engine.collect_neogeo_bios(source, destination, master, verbose=True)
+    result = engine.collect_neogeo_bios(source, destination, master, verbose=True, check_cancelled=cancel.check)
     for match in result.matches:
         print(f"Confirmed: {match.output_name}")
     emit(completed=f"{len(result.matches)} BIOS matches · {len(result.game_extra_new_files)} new extras",
          reveal=destination)
 
 
+def show_copy(result):
+    emit(copied=dict(title=result.title, count=result.copied_count, folder=result.output_folder,
+                     names=[path.stem.casefold() for path in result.copied_files or []]))
+
+
+def show_start(game_id):
+    emit(started=game_id)
+
+
+def show_result(result):
+    emit(outcome=asdict(result))
+
+
 def extraction_report(results, log, copied=None):
     counts = [sum(item.status == status for item in results)
               for status in ("SUCCESS", "FAILED", "NOT FOUND")]
-    message = f"{counts[0]} succeeded · {counts[1]} failed · {counts[2]} without source"
+    message = f"{counts[0]} succeeded · {counts[1]} failed · {counts[2]} without game files"
     if copied is not None:
-        message += f" · {copied} ZIPs copied"
+        message += f" · {copied} {'ZIP' if copied == 1 else 'ZIPs'} copied"
     emit(completed=message, report=log, outcomes=[asdict(item) for item in results])
 
 
-def main(action, folder, game_id="", destination="", master=""):
+def listen_for_cancel():
+    # The Qt client owns a private stdin pipe. No console, PID lookup or
+    # platform-specific process termination is needed to cancel a Windows job.
+    if os.read(sys.stdin.fileno(), 1) == b"C":
+        _thread.interrupt_main()
+
+
+def main(action, folder, game_id="", destination="", master="", games_folder="", *options):
+    include_bios = action != "all" or "--no-bios" not in options
+    cancel = engine.Cancellation()
+    if "--cancellable" in options:
+        signal.signal(signal.SIGINT, lambda *_: cancel.request())
+        if hasattr(signal, "pthread_sigmask"):
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
+        if "--cancel-pipe" in options:
+            _thread.start_new_thread(listen_for_cancel, ())
+        emit(cancellable=True)
+    if action != "library" and (not folder.strip() or not destination.strip()):
+        raise ValueError("Choose both the games folder and the save folder first.")
     root = Path(folder).resolve()
+    inputs = {root}
+    if games_folder:
+        inputs.add(Path(games_folder).resolve())
+    check = protect_inputs(inputs)
     if action in ("bios", "convert"):
         if not root.is_dir() or not destination:
             raise ValueError("Choose both a source and destination.")
         next(root.iterdir(), None)
+        check(destination, tree=True)
+        if master:
+            check(master, tree=True)
         if action == "bios":
-            bios_only(root, Path(destination).resolve(), Path(master).resolve() if master else None)
+            bios_only(root, Path(destination).resolve(), Path(master).resolve() if master else None, cancel)
         else:
             convert_one(engine.load_game_modules(prepare_folders=False), game_id, root, Path(destination))
         return
-    engine.SCAN_ROOT = root
-    engine.INCLUDE_SCAN_ROOT = True
-    target = Path(destination).resolve() if destination else engine.SCRIPT_DIR
-    engine.OUTPUT_DIR = target / "extracted_neogeo_games"
-    engine.EXTRACTED_BIOS_DIR = engine.MASTER_BIOS_DIR = target / "extracted_bios"
-    engine.MASTER_BIOS_ZIP = engine.MASTER_BIOS_DIR / "neogeo.zip"
-    engine.MASTER_BIOS_UNZIPPED_DIR = engine.MASTER_BIOS_DIR / "unzipped"
     modules = engine.load_game_modules(prepare_folders=False)
     if action == "library":
         for module in modules:
@@ -157,19 +235,52 @@ def main(action, folder, game_id="", destination="", master=""):
                            required=game.get("required_source_files", []),
                            folders=game.get("search_folder_names", [])))
         return
+    engine.SCAN_ROOT = root
+    engine.INCLUDE_SCAN_ROOT = True
+    target = Path(destination).resolve()
+    engine.OUTPUT_DIR = target / "extracted_neogeo_games"
+    engine.EXTRACTED_BIOS_DIR = engine.MASTER_BIOS_DIR = target / "extracted_bios"
+    engine.MASTER_BIOS_ZIP = engine.MASTER_BIOS_DIR / "neogeo.zip"
+    engine.MASTER_BIOS_UNZIPPED_DIR = engine.MASTER_BIOS_DIR / "unzipped"
     if action == "paths":
         engine.print_paths()
         return
-    if not root.is_dir():
-        raise ValueError("Choose an accessible folder containing your game folders.")
+    if not root.is_dir() or not os.access(root, os.R_OK | os.X_OK):
+        raise ValueError("The games folder is unavailable. Reconnect the drive or choose another folder.")
     next(root.iterdir(), None)
-    if any(p.is_symlink() for p in (engine.OUTPUT_DIR, engine.MASTER_BIOS_DIR)):
-        raise ValueError("Choose an output location without linked extraction folders.")
+    check(target)
+    check(engine.PROJECT_FILES_DIR, tree=True)
+    if not target.is_dir() or not os.access(target, os.W_OK | os.X_OK):
+        raise ValueError("The save folder is unavailable or read-only. Choose a writable folder.")
+    for directory in (engine.OUTPUT_DIR, engine.MASTER_BIOS_DIR):
+        check(directory, tree=True)
+        if directory.is_symlink() or (directory.exists() and
+                (not directory.is_dir() or not os.access(directory, os.W_OK | os.X_OK))):
+            raise ValueError(f"Cannot safely write to {directory}. Choose another save folder.")
     if root in engine.SCRIPT_DIR.parents and root != engine.SCRIPT_DIR.parent:
         raise ValueError("Choose a more specific folder to keep extractor output out of the scan.")
     if any(path in (root, *root.parents) for path in
            (engine.OUTPUT_DIR, engine.PROJECT_FILES_DIR, engine.EXTRACTED_BIOS_DIR)):
-        raise ValueError("Choose a source folder outside the extractor's output and project files.")
+        raise ValueError("Choose a games folder outside the extractor’s generated folders and project files.")
+    if action == "biosShared":
+        if engine.collect_neogeo_bios is None:
+            raise RuntimeError(engine.BIOS_IMPORT_ERROR)
+        # Use the collector's additive master mode. Its replaceable per-game
+        # output belongs in a disposable folder, never in the user's save root.
+        cancel.check()
+        with TemporaryDirectory(dir=target, prefix=".bios-") as work:
+            result = engine.collect_neogeo_bios(
+                root, work, engine.MASTER_BIOS_DIR, verbose=False, check_cancelled=cancel.check,
+            )
+        print(f"Scanned {root}")
+        print(f"Shared BIOS collection: {engine.MASTER_BIOS_DIR}")
+        for name in result.master_new_files + result.master_extra_new_files:
+            print(f"Added {name}")
+        for name in result.master_conflicts:
+            print(f"Warning: kept existing file {name}")
+        emit(completed=f"{len(result.matches)} BIOS matches · {len(result.master_new_files)} new · "
+                       f"{len(result.master_extra_new_files)} new extras", reveal=engine.MASTER_BIOS_DIR)
+        return
     if action == "scan":
         scan(modules)
         return
@@ -179,30 +290,44 @@ def main(action, folder, game_id="", destination="", master=""):
              detectedInventory=zip_inventory(names, engine.detect_all_games(modules)))
         return
 
-    if not target.is_dir():
-        raise ValueError("Output location unavailable. Choose an existing folder.")
-    engine.ensure_base_folders()
+    if action not in ("collect", "collectDetected", "one", "all"):
+        raise ValueError(action)
+    cancel.check()
+    engine.ensure_base_folders(include_bios=include_bios)
     if action in ("collect", "collectDetected"):
         if action == "collectDetected":
-            results = engine.collect_existing_zips_for_detected_games(modules)
+            results = engine.collect_existing_zips_for_detected_games(modules, on_copy=show_copy, cancel=cancel)
         else:
-            results = engine.collect_existing_zips_from_all_folders()
+            results = engine.collect_existing_zips_from_all_folders(on_copy=show_copy, cancel=cancel)
         for result in results:
             for path in result.copied_files or []:
                 print(f"Copied to {path}")
         print(f"Copied {sum(r.copied_count for r in results)} ZIPs.")
     elif action == "all":
-        extraction_report(*engine.extract_all_games(modules))
+        extraction_report(*engine.extract_all_games(
+            modules, protect_existing=True, on_start=show_start,
+            on_result=show_result, on_copy=show_copy, cancel=cancel, include_bios=include_bios,
+        ))
     elif action == "one":
         module = engine.find_module_by_id(modules, game_id)
         if not module:
             raise ValueError("Game module unavailable. Reopen the app to refresh.")
-        result = engine.extract_one_game(module)
+        show_start(game_id)
+        result = engine.extract_one_game(module, cancel=cancel)
+        show_result(result)
         extraction_report([result], result.log_path)
-    else:
-        raise ValueError(action)
-    scan(modules, verbose=False)
+    if "--cancellable" in options:
+        emit(cancellable=False)
+    if not cancel.requested:
+        scan(modules, verbose=False)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    try:
+        main(*sys.argv[1:])
+    except engine.Cancelled:
+        print("Cancelled. Completed games and copied ZIPs have been kept.")
+        emit(cancelled=True)
+    except Exception as error:
+        print(str(error) or type(error).__name__, file=sys.stderr)
+        raise SystemExit(1)

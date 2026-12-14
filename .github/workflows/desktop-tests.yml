@@ -1,0 +1,63 @@
+name: Desktop builds and tests
+on:
+  push:
+    branches: [codex/macos-desktop]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '*.py'
+      - 'project_files/**'
+      - 'tests/**'
+      - 'requirements-desktop.txt'
+      - '.github/workflows/desktop-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0
+      - run: python -m pip install -r requirements-desktop.txt
+      - run: python -B -m unittest discover -s tests -v
+
+  portable:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: sh packaging/build.sh
+      - name: Check both archives
+        run: |
+          unzip -tq dist/Neo-Geo-Extractor-Windows-x64.zip
+          tar -tzf dist/Neo-Geo-Extractor-Linux-x64.tar.gz > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-x64
+          path: dist/Neo-Geo-Extractor-Windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Linux-x64
+          path: dist/Neo-Geo-Extractor-Linux-x64.tar.gz
+          compression-level: 0
+          if-no-files-found: error

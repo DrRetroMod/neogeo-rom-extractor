@@ -101,7 +101,8 @@ import zipfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from tempfile import TemporaryDirectory
+from typing import Any, Callable
 
 
 # ------------------------------------------------------------
@@ -251,7 +252,7 @@ def sanitize_folder_name(value: str) -> str:
     return cleaned or "Unknown Game"
 
 
-def ensure_base_folders() -> None:
+def ensure_base_folders(*, include_bios: bool = True) -> None:
     PROJECT_FILES_DIR.mkdir(parents=True, exist_ok=True)
 
     MODULES_DIR.mkdir(parents=True, exist_ok=True)
@@ -266,8 +267,9 @@ def ensure_base_folders() -> None:
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    EXTRACTED_BIOS_DIR.mkdir(parents=True, exist_ok=True)
-    MASTER_BIOS_UNZIPPED_DIR.mkdir(parents=True, exist_ok=True)
+    if include_bios:
+        EXTRACTED_BIOS_DIR.mkdir(parents=True, exist_ok=True)
+        MASTER_BIOS_UNZIPPED_DIR.mkdir(parents=True, exist_ok=True)
 
     module_init_file = MODULES_DIR / "__init__.py"
     if not module_init_file.exists():
@@ -770,7 +772,8 @@ def collect_existing_zips_for_game(
         destination_folder.mkdir(parents=True, exist_ok=True)
 
         destination_zip = unique_destination_path(destination_folder, source_zip.name)
-        shutil.copy2(source_zip, destination_zip)
+        # External volumes can expose flags that macOS refuses to set on a copy.
+        shutil.copyfile(source_zip, destination_zip)
         copied_files.append(destination_zip)
 
         try:
@@ -811,7 +814,40 @@ def collect_existing_zips_for_game(
     )
 
 
-def collect_existing_zips_for_detected_games(modules: list[GameModule]) -> list[ExistingZipCollectionResult]:
+class Cancelled(BaseException):
+    """Escapes converters' validation error handlers without reporting a failure."""
+
+
+class Cancellation:
+    """Interrupt disposable builds immediately, defer while committing files."""
+
+    def __init__(self):
+        self.requested = False
+        self.building = False
+
+    def request(self):
+        self.requested = True
+        if self.building:
+            raise Cancelled()
+
+    def check(self):
+        if self.requested:
+            raise Cancelled()
+
+    def build(self, function, **kwargs):
+        try:
+            self.building = True
+            self.check()
+            return function(**kwargs)
+        finally:
+            self.building = False
+
+
+def collect_existing_zips_for_detected_games(
+    modules: list[GameModule],
+    *, on_copy: Callable[[ExistingZipCollectionResult], None] | None = None,
+    cancel: Cancellation | None = None,
+) -> list[ExistingZipCollectionResult]:
     candidate_folders = iter_candidate_folders()
     results: list[ExistingZipCollectionResult] = []
 
@@ -820,6 +856,8 @@ def collect_existing_zips_for_detected_games(modules: list[GameModule]) -> list[
     print("Rule: only copy ZIPs when neogeo.zip is found under that game folder.")
 
     for module in modules:
+        if cancel:
+            cancel.check()
         detection = detect_game_source(module, candidate_folders)
         title = str(module.game["title"])
 
@@ -846,6 +884,8 @@ def collect_existing_zips_for_detected_games(modules: list[GameModule]) -> list[
             verbose=True,
         )
         results.append(result)
+        if on_copy and result.copied_count:
+            on_copy(result)
 
     write_existing_zip_collection_log(results)
 
@@ -990,11 +1030,15 @@ def process_collected_neogeo_zip(
 
     log_lines.append("  BIOS module scanned extracted neogeo.zip contents for master BIOS collection.")
 
+BIOS_ARCHIVES = {"neogeo.zip", "neogeo_with_non_standard_extra_bios.zip"}
+
+
 def collect_existing_zips_from_folder(
     source_root: Path,
     output_title: str,
     *,
     verbose: bool = False,
+    include_bios: bool = True,
 ) -> ExistingZipCollectionResult:
     """
     Scan one top-level source folder.
@@ -1025,6 +1069,17 @@ def collect_existing_zips_from_folder(
             output_folder=existing_zip_output_folder,
         )
 
+    # neogeo.zip still identifies eligible game folders in a ROM-only batch.
+    if not include_bios:
+        candidate_zips = [path for path in candidate_zips if path.name.casefold() not in BIOS_ARCHIVES]
+        if not candidate_zips:
+            if verbose:
+                print("  Only BIOS ZIPs found. BIOS collection is off.")
+            return ExistingZipCollectionResult(
+                game_id=source_root.name, title=output_title, copied_count=0,
+                skipped_reason="BIOS collection is off.", output_folder=existing_zip_output_folder,
+            )
+
     backup_existing_folder(existing_zip_output_folder, BACKUPS_DIR / "extracted_neogeo_games")
     existing_zip_output_folder.mkdir(parents=True, exist_ok=True)
 
@@ -1039,7 +1094,7 @@ def collect_existing_zips_from_folder(
     lines.append(f"Output folder: {existing_zip_output_folder}")
     lines.append("")
     lines.append("Rule:")
-    lines.append("  neogeo.zip was found, so all .zip files under this source folder were copied.")
+    lines.append("  neogeo.zip was found. " + ("All ZIPs included." if include_bios else "BIOS ZIPs excluded."))
     lines.append("  These ZIPs were copied from the source game folder.")
     lines.append("  These ZIPs were not generated or validated by this extractor.")
     lines.append("")
@@ -1054,7 +1109,8 @@ def collect_existing_zips_from_folder(
         destination_folder.mkdir(parents=True, exist_ok=True)
 
         destination_zip = unique_destination_path(destination_folder, source_zip.name)
-        shutil.copy2(source_zip, destination_zip)
+        # Copy ZIP bytes only, without importing the source volume's file flags.
+        shutil.copyfile(source_zip, destination_zip)
         copied_files.append(destination_zip)
 
         try:
@@ -1066,7 +1122,7 @@ def collect_existing_zips_from_folder(
 
     collected_neogeo_zip = existing_zip_output_folder / "bios" / "neogeo.zip"
 
-    if collected_neogeo_zip.is_file():
+    if include_bios and collected_neogeo_zip.is_file():
         process_collected_neogeo_zip(
             neogeo_zip_path=collected_neogeo_zip,
             game_bios_folder=existing_zip_output_folder / "bios",
@@ -1089,7 +1145,11 @@ def collect_existing_zips_from_folder(
     )
 
 
-def collect_existing_zips_from_all_folders() -> list[ExistingZipCollectionResult]:
+def collect_existing_zips_from_all_folders(
+    *, on_copy: Callable[[ExistingZipCollectionResult], None] | None = None,
+    cancel: Cancellation | None = None,
+    include_bios: bool = True,
+) -> list[ExistingZipCollectionResult]:
     """
     Global existing-ZIP collector.
 
@@ -1100,9 +1160,11 @@ def collect_existing_zips_from_all_folders() -> list[ExistingZipCollectionResult
 
     print()
     print("Collecting existing ZIPs from all top-level folders.")
-    print("Rule: if neogeo.zip is found under a folder, copy all ZIPs from that folder.")
+    print("Folders containing neogeo.zip qualify. " + ("Copying all ZIPs." if include_bios else "Skipping BIOS ZIPs."))
 
     for folder in iter_top_level_scan_folders():
+        if cancel:
+            cancel.check()
         print()
         print(f"Checking folder: {folder.name}")
 
@@ -1110,8 +1172,11 @@ def collect_existing_zips_from_all_folders() -> list[ExistingZipCollectionResult
             folder,
             folder.name,
             verbose=True,
+            include_bios=include_bios,
         )
         results.append(result)
+        if on_copy and result.copied_count:
+            on_copy(result)
 
     write_existing_zip_collection_log(results)
 
@@ -2093,8 +2158,12 @@ def run_bios_collection_after_game(
     source_folder: Path,
     output_game_folder: Path,
     log: list[str],
+    include_bios: bool = True,
 ) -> None:
     log.append("")
+    if not include_bios:
+        log.append("BIOS collection: OFF")
+        return
     log.append("BIOS collection: RUN")
 
     if collect_neogeo_bios is None:
@@ -2124,7 +2193,11 @@ def process_game(
     *,
     collect_existing_zips: bool = False,
     backup_output: bool = True,
+    cancel: Cancellation | None = None,
+    include_bios: bool = True,
 ) -> GameProcessResult:
+    cancel = cancel or Cancellation()
+    cancel.check()
     game = module.game
     game_id = str(game["id"])
     title = str(game["title"])
@@ -2132,6 +2205,7 @@ def process_game(
 
     candidate_folders = iter_candidate_folders()
     detection = detect_game_source(module, candidate_folders)
+    cancel.check()
 
     log: list[str] = []
     log.append(f"NeoGeo MAME ROM Extractor Log")
@@ -2176,22 +2250,18 @@ def process_game(
     output_game_folder = OUTPUT_DIR / safe_title
 
     backup_existing_folder(temp_game_folder, BACKUPS_DIR / "temp")
-    if backup_output:
-        backup_existing_folder(output_game_folder, BACKUPS_DIR / "extracted_neogeo_games")
-
     temp_game_folder.mkdir(parents=True, exist_ok=True)
     (temp_game_folder / "zip_staging").mkdir(parents=True, exist_ok=True)
 
-    output_game_folder.mkdir(parents=True, exist_ok=True)
-
-    if collect_existing_zips:
-        print("  Checking existing source ZIPs before extraction")
-        collect_existing_zips_for_game(
-            module,
-            detection,
-            log,
-            verbose=True,
-        )
+    def prepare_output():
+        # Keep previous results in place until the build has finished.
+        cancel.check()
+        if backup_output:
+            backup_existing_folder(output_game_folder, BACKUPS_DIR / "extracted_neogeo_games")
+        output_game_folder.mkdir(parents=True, exist_ok=True)
+        if collect_existing_zips:
+            print("  Checking existing source ZIPs before extraction")
+            collect_existing_zips_for_game(module, detection, log, verbose=True)
 
     custom_converter = getattr(module.loaded_module, "run_custom_converter", None)
 
@@ -2200,14 +2270,26 @@ def process_game(
         print("  Running custom converter")
 
         try:
-            custom_converter(
-                source_folder=detection.source_folder,
-                output_folder=output_game_folder,
-                module_folder=module.module_path.parent,
-                log=log,
-            )
+            # Some converters write ZIP entries while they are still building.
+            # Only publish a complete archive, on the same filesystem.
+            with TemporaryDirectory(dir=OUTPUT_DIR, prefix=".building-") as staging:
+                cancel.build(
+                    custom_converter,
+                    source_folder=detection.source_folder,
+                    output_folder=Path(staging),
+                    module_folder=module.module_path.parent,
+                    log=log,
+                )
+                prepare_output()
+                for archive in Path(staging).iterdir():
+                    destination = output_game_folder / archive.name
+                    if destination.exists():
+                        destination.rename(unique_destination_path(output_game_folder, "existing source " + archive.name))
+                    archive.replace(destination)
+                log = [line.replace(staging, str(output_game_folder)) for line in log]
 
             run_bios_collection_after_game(
+                include_bios=include_bios,
                 source_folder=detection.source_folder,
                 output_game_folder=output_game_folder,
                 log=log,
@@ -2239,9 +2321,6 @@ def process_game(
             log_path = failed_folder / f"{safe_title} extraction log.txt"
             log_path.write_text("\n".join(log) + "\n", encoding="utf-8")
 
-            if output_game_folder.exists():
-                shutil.rmtree(output_game_folder, ignore_errors=True)
-
             return GameProcessResult(
                 game_id=game_id,
                 title=title,
@@ -2262,7 +2341,8 @@ def process_game(
 
         print(f"  [{file_index}/{total_files}] Building {output_name}")
 
-        result = build_single_file(
+        result = cancel.build(
+            build_single_file,
             source_folder=detection.source_folder,
             temp_game_folder=temp_game_folder,
             file_entry=file_entry,
@@ -2274,6 +2354,7 @@ def process_game(
         else:
             failed_files.append(result)
 
+    prepare_output()
     if failed_files:
         log.append("")
         log.append("Result: FAILED")
@@ -2288,11 +2369,9 @@ def process_game(
         log_path = failed_folder / f"{safe_title} extraction log.txt"
         log_path.write_text("\n".join(log) + "\n", encoding="utf-8")
 
-        # Move failed output folder away if it exists and is empty/partial.
-        # Existing ZIP collection for a failed game remains under failed output backup/logs
-        # only if it was already included in the output folder backup before this run.
-        if output_game_folder.exists():
-            shutil.rmtree(output_game_folder, ignore_errors=True)
+        # A batch may already have copied valid ZIPs into this folder.
+        if not any(output_game_folder.iterdir()):
+            output_game_folder.rmdir()
 
         return GameProcessResult(
             game_id=game_id,
@@ -2321,8 +2400,8 @@ def process_game(
         log_path = failed_folder / f"{safe_title} extraction log.txt"
         log_path.write_text("\n".join(log) + "\n", encoding="utf-8")
 
-        if output_game_folder.exists():
-            shutil.rmtree(output_game_folder, ignore_errors=True)
+        if not any(output_game_folder.iterdir()):
+            output_game_folder.rmdir()
 
         return GameProcessResult(
             game_id=game_id,
@@ -2335,6 +2414,7 @@ def process_game(
         )
 
     run_bios_collection_after_game(
+        include_bios=include_bios,
         source_folder=detection.source_folder,
         output_game_folder=output_game_folder,
         log=log,
@@ -2461,11 +2541,11 @@ def write_batch_log(results: list[GameProcessResult]) -> Path:
 # Extraction wrappers
 # ------------------------------------------------------------
 
-def extract_one_game(module: GameModule) -> GameProcessResult:
+def extract_one_game(module: GameModule, *, cancel: Cancellation | None = None) -> GameProcessResult:
     print()
     print(f"Processing: {module.game['title']}")
 
-    result = process_game(module)
+    result = process_game(module, cancel=cancel)
 
     print()
     print(f"Status: {result.status}")
@@ -2481,7 +2561,14 @@ def extract_one_game(module: GameModule) -> GameProcessResult:
     return result
 
 
-def extract_all_games(modules: list[GameModule]) -> tuple[list[GameProcessResult], Path | None, int]:
+def extract_all_games(
+    modules: list[GameModule], *, protect_existing: bool = False,
+    on_start: Callable[[str], None] | None = None,
+    on_result: Callable[[GameProcessResult], None] | None = None,
+    on_copy: Callable[[ExistingZipCollectionResult], None] | None = None,
+    cancel: Cancellation | None = None,
+    include_bios: bool = True,
+) -> tuple[list[GameProcessResult], Path | None, int]:
     if not modules:
         print("No valid game modules found.")
         return [], None, 0
@@ -2489,18 +2576,31 @@ def extract_all_games(modules: list[GameModule]) -> tuple[list[GameProcessResult
     print()
     print("Batch extraction started.")
     print("Existing ZIP collection will run first across all top-level folders.")
-    print("Rule: if neogeo.zip is found under a folder, copy all ZIPs from that folder.")
+    print("Folders containing neogeo.zip qualify. " + ("Copying all ZIPs." if include_bios else "Skipping BIOS ZIPs."))
 
-    collected = collect_existing_zips_from_all_folders()
+    collected = collect_existing_zips_from_all_folders(on_copy=on_copy, cancel=cancel, include_bios=include_bios)
+    # The collector already backed up these directories and filled them with
+    # this run's ZIPs. Keep those copies alongside newly built game files.
+    fresh = [r.output_folder for r in collected if r.copied_count and r.output_folder]
 
     results: list[GameProcessResult] = []
 
     for module in modules:
+        if cancel:
+            cancel.check()
+        if on_start:
+            on_start(str(module.game["id"]))
         print()
         print(f"Processing: {module.game['title']}")
 
-        result = process_game(module, collect_existing_zips=False, backup_output=False)
+        folder = OUTPUT_DIR / sanitize_folder_name(module.game["title"])
+        backup = protect_existing and folder.exists() and not any(
+            path.exists() and path.samefile(folder) for path in fresh
+        )
+        result = process_game(module, backup_output=backup, cancel=cancel, include_bios=include_bios)
         results.append(result)
+        if on_result:
+            on_result(result)
 
         print(f"  Status: {result.status}")
         if result.reason:
