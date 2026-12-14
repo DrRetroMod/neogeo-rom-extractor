@@ -15,6 +15,10 @@ desktop.ini
 # NeoGeo extractor generated folders
 temp/
 extracted_neogeo/
+/extracted_neogeo_games/
+/extracted_bios/
+/bios/
+/project_files/logs/
 backups/
 failed/
 batch_logs/

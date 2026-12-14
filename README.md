@@ -251,6 +251,26 @@ This project currently uses Python's standard library and does not require insta
 
 If both `python` and `python3` are available on your system, prefer `python3` on macOS and Linux.
 
+## macOS desktop app
+
+Open **Neo Geo Extractor.app** alongside `desktop.py`, `neogeo_extractor.py` and `project_files`. This local build uses the installed Python 3.13 framework. To rebuild after editing Swift, run `sh build.sh` with the macOS developer tools installed.
+
+| Control | What it does |
+| --- | --- |
+| Source and Scan | Choosing a folder starts a scan. Scan repeats it. The app remembers both folder choices. |
+| All, Found, Raw | All lists the installed game modules. Found includes ZIP filename matches. Raw shows detected sources for extraction. Neither detection nor a matching ZIP filename verifies a game. |
+| Extraction details | Shows the source subfolders, expected ZIP names and notes supplied by the selected module. |
+| Extract game | Runs the selected module, including its declared transforms, checks and patches or custom converter. It checks for existing ZIPs and collects BIOS files automatically. |
+| Extract all | Collects eligible top-level ZIPs first, then runs every module regardless of library filters. Existing output may be replaced or removed on failure. Keep separate backups. |
+| Copy ZIPs | Reviews the files and destinations before copying. Top-level folders includes all ZIPs beneath each qualifying folder. Detected games only limits collection to detected game folders and uses their game titles. Both require a neogeo.zip inside each qualifying folder. |
+| Tools → Collect loose BIOS files | Scans raw files recursively into a dedicated BIOS folder with an optional master collection. This can rebuild or remove existing BIOS archives in the game BIOS folder. |
+| Tools → Build ZIP directly from raw files | Runs the standalone converter for Metal Slug 3, Metal Slug 4 or The King of Fighters 2003. Choose the actual data folder and ZIP filename. This bypasses game folder name matching, automatic BIOS collection and backups. |
+| Folders → Show all paths | Lists the extractor's working folders. Normal extraction uses `extracted_neogeo_games` and `extracted_bios` under Output. Logs, backups, temporary work and failed runs also use `project_files`. |
+
+**Open log** opens the latest single or batch extraction report. Select a game after a batch and use **Open game log** for that game's verification details. The standalone tools report results in Activity.
+
+Run the desktop regression tests with `python3.13 -B -m unittest discover -s tests -v`. They use temporary synthetic files and do not require game installations.
+
 ## Basic Usage
 
 Place the `NeoGeo ROM Extractor` folder inside the same folder that contains your supported game folders, such as an Amazon Games, Steam, GOG, or custom game folder.

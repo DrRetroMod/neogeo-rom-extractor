@@ -110,6 +110,7 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCAN_ROOT = SCRIPT_DIR.parent
+INCLUDE_SCAN_ROOT = False
 
 PROJECT_FILES_DIR = SCRIPT_DIR / "project_files"
 
@@ -362,8 +363,9 @@ def unique_destination_path(destination_folder: Path, filename: str) -> Path:
 # Module loading
 # ------------------------------------------------------------
 
-def load_game_modules() -> list[GameModule]:
-    ensure_base_folders()
+def load_game_modules(*, prepare_folders: bool = True) -> list[GameModule]:
+    if prepare_folders:
+        ensure_base_folders()
 
     modules: list[GameModule] = []
 
@@ -419,7 +421,7 @@ def load_game_modules() -> list[GameModule]:
 # ------------------------------------------------------------
 
 def iter_candidate_folders() -> list[Path]:
-    candidates: list[Path] = []
+    candidates: list[Path] = [SCAN_ROOT] if INCLUDE_SCAN_ROOT else []
 
     for path in SCAN_ROOT.rglob("*"):
         if not path.is_dir():
@@ -439,6 +441,37 @@ def iter_candidate_folders() -> list[Path]:
         candidates.append(path)
 
     return candidates
+
+
+def match_slice_choice(operation: dict[str, Any], source_size: int) -> dict[str, Any] | None:
+    """Apply the same ordered source-size rules during scanning and extraction."""
+    choices = operation.get("choices")
+    if choices is None:
+        choices = operation.get("cases")
+
+    if choices is None:
+        raise ValueError("conditional_slice operation must define choices or cases")
+
+    for choice in choices:
+        if_size = choice.get("if_size")
+        minimum_size = choice.get("minimum_size")
+        min_source_size = choice.get("min_source_size")
+        max_source_size = choice.get("max_source_size")
+
+        if if_size is not None and source_size != int(if_size):
+            continue
+
+        if minimum_size is not None and source_size < int(minimum_size):
+            continue
+
+        if min_source_size is not None and source_size < int(min_source_size):
+            continue
+
+        if max_source_size is not None and source_size > int(max_source_size):
+            continue
+
+        return choice
+    return None
 
 
 def calculate_required_source_sizes(game: dict[str, Any]) -> dict[str, int]:
@@ -484,15 +517,12 @@ def calculate_required_source_sizes(game: dict[str, Any]) -> dict[str, int]:
                 if choices is None:
                     choices = operation.get("cases", [])
 
-                for choice in choices:
-                    offset = int(choice.get("offset", 0))
-                    size = int(choice["size"])
-                    required = offset + size
-
-                    required_sizes[source_file] = max(
-                        required_sizes.get(source_file, 0),
-                        required,
-                    )
+                # Choices are alternatives. Only the smallest supported layout
+                # is mandatory. Check the actual size against all rules below.
+                minimum = min(max(int(c.get("offset", 0)) + int(c["size"]),
+                                  int(c.get("if_size") or 0), int(c.get("minimum_size") or 0),
+                                  int(c.get("min_source_size") or 0)) for c in choices)
+                required_sizes[source_file] = max(required_sizes.get(source_file, 0), minimum)
 
             elif op_type in {
                 "neogeo_4bpp_tile_decode",
@@ -512,6 +542,7 @@ def source_folder_has_required_files_and_sizes(
     source_folder: Path,
     required_source_files: list[str],
     required_source_sizes: dict[str, int],
+    conditional_ops: tuple[dict[str, Any], ...] = (),
 ) -> tuple[bool, str | None]:
     for filename in required_source_files:
         path = source_folder / filename
@@ -529,6 +560,15 @@ def source_folder_has_required_files_and_sizes(
                     False,
                     f"{filename} too small: need at least {required_size} bytes, got {actual_size}",
                 )
+
+    for operation in conditional_ops:
+        path = resolve_source_file(source_folder, operation)
+        if not path.is_file():
+            return False, f"Missing required file: {path.name}"
+        size = path.stat().st_size
+        choice = match_slice_choice(operation, size)
+        if choice is None or int(choice.get("offset", 0)) + int(choice["size"]) > size:
+            return False, f"Unsupported size for {path.name}: {size} bytes"
 
     return True, None
 
@@ -559,6 +599,8 @@ def detect_game_source(module: GameModule, candidate_folders: list[Path]) -> Det
     ]
 
     required_source_sizes = calculate_required_source_sizes(game)
+    conditional_ops = tuple(op for entry in game.get("files", [])
+                            for op in entry["operations"] if op["type"] == "conditional_slice")
 
     # Pass 1: folder-name matching.
     if search_folder_names:
@@ -578,7 +620,7 @@ def detect_game_source(module: GameModule, candidate_folders: list[Path]) -> Det
                     ok, _reason = source_folder_has_required_files_and_sizes(
                         possible_source_folder,
                         required_source_files,
-                        required_source_sizes,
+                        required_source_sizes, conditional_ops,
                     )
 
                     if not ok:
@@ -601,7 +643,7 @@ def detect_game_source(module: GameModule, candidate_folders: list[Path]) -> Det
             ok, _reason = source_folder_has_required_files_and_sizes(
                 folder,
                 required_source_files,
-                required_source_sizes,
+                required_source_sizes, conditional_ops,
             )
 
             if not ok:
@@ -666,7 +708,7 @@ def collect_existing_zips_for_game(
 
     candidate_zips = sorted(
         path
-        for path in game_folder.rglob("*.zip")
+        for path in game_folder.rglob("*.[zZ][iI][pP]")
         if path.is_file()
         and not any(part in IGNORED_DIR_NAMES for part in path.relative_to(game_folder).parts)
     )
@@ -877,7 +919,7 @@ def find_zip_files_under(folder: Path) -> list[Path]:
     """
     zip_files: list[Path] = []
 
-    for path in folder.rglob("*.zip"):
+    for path in folder.rglob("*.[zZ][iI][pP]"):
         if not path.is_file():
             continue
 
@@ -1283,31 +1325,8 @@ def run_conditional_slice_operation(
     source_size = source_path.stat().st_size
     log.append(f"    Source size: {source_size} bytes")
 
-    choices = operation.get("choices")
-    if choices is None:
-        choices = operation.get("cases")
-
-    if choices is None:
-        raise ValueError("conditional_slice operation must define choices or cases")
-
-    for choice in choices:
-        if_size = choice.get("if_size")
-        minimum_size = choice.get("minimum_size")
-        min_source_size = choice.get("min_source_size")
-        max_source_size = choice.get("max_source_size")
-
-        if if_size is not None and source_size != int(if_size):
-            continue
-
-        if minimum_size is not None and source_size < int(minimum_size):
-            continue
-
-        if min_source_size is not None and source_size < int(min_source_size):
-            continue
-
-        if max_source_size is not None and source_size > int(max_source_size):
-            continue
-
+    choice = match_slice_choice(operation, source_size)
+    if choice is not None:
         offset = int(choice.get("offset", 0))
         size = int(choice["size"])
         required_size = offset + size
@@ -2098,6 +2117,7 @@ def run_bios_collection_after_game(
     except Exception as error:
         log.append("  Result: failed")
         log.append(f"  Reason: {error}")
+        print(f"  BIOS collection failed: {error}")
 
 def process_game(
     module: GameModule,
@@ -2441,7 +2461,7 @@ def write_batch_log(results: list[GameProcessResult]) -> Path:
 # Extraction wrappers
 # ------------------------------------------------------------
 
-def extract_one_game(module: GameModule) -> None:
+def extract_one_game(module: GameModule) -> GameProcessResult:
     print()
     print(f"Processing: {module.game['title']}")
 
@@ -2458,19 +2478,20 @@ def extract_one_game(module: GameModule) -> None:
 
     if result.log_path:
         print(f"Log: {result.log_path}")
+    return result
 
 
-def extract_all_games(modules: list[GameModule]) -> None:
+def extract_all_games(modules: list[GameModule]) -> tuple[list[GameProcessResult], Path | None, int]:
     if not modules:
         print("No valid game modules found.")
-        return
+        return [], None, 0
 
     print()
     print("Batch extraction started.")
     print("Existing ZIP collection will run first across all top-level folders.")
     print("Rule: if neogeo.zip is found under a folder, copy all ZIPs from that folder.")
 
-    collect_existing_zips_from_all_folders()
+    collected = collect_existing_zips_from_all_folders()
 
     results: list[GameProcessResult] = []
 
@@ -2490,6 +2511,7 @@ def extract_all_games(modules: list[GameModule]) -> None:
     print()
     print("Batch extraction finished.")
     print(f"Batch log: {batch_log}")
+    return results, batch_log, sum(item.copied_count for item in collected)
 
 
 # ------------------------------------------------------------
