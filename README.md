@@ -1,12 +1,69 @@
-# NeoGeo ROM Extractor 
+# <img src="NG-Extract.png" alt="NG Extract" width="64" height="64" align="middle"> NeoGeo ROM Extractor
 
-A modular, preservation-focused Python extractor for rebuilding verified Neo Geo ROM ZIPs from supported legally owned PC releases.
+Scan your legally owned Neo Geo PC releases, rebuild MAME ROM sets from supported source files, or copy ROM ZIPs that came with a game. This branch includes a native macOS app and the original Python command-line extractor for Windows, macOS and Linux.
 
-This project is designed to help users extract ROM data from game releases they already own, then rebuild emulator-ready Neo Geo ROM ZIPs using per-game extraction modules.
+[Mac setup](#macos-quick-start) · [30 supported games](#currently-supported-games) · [ZIP collection](#copy-existing-zips) · [BIOS tools](#collect-loose-bios-files) · [Command line](#basic-usage)
 
-This repository is distributed as source code. The extractor is written in Python, with readable JSON data/configuration where required. No compiled binaries are required to inspect, modify, or run the main project.
+![The macOS app showing six raw game sources and two existing ROM ZIPs, with Crossed Swords selected](docs/screenshots/library.png)
 
-The extractor is cross-platform and can be run on Windows, macOS, and Linux using Python 3.10 or newer.
+*Screenshots use sample folders and placeholder files. No games or BIOS files are included.*
+
+## macOS quick start
+
+The bundled **Neo Geo Extractor.app** is built for **Apple silicon and macOS 27.2 or later**. It uses the Python 3.13 framework at `/Library/Frameworks/Python.framework/Versions/3.13/bin/python3`. The [command-line extractor](#basic-usage) has [separate requirements](#requirements).
+
+1. Download or clone the whole [macOS branch](https://github.com/DrRetroMod/neogeo-rom-extractor/tree/codex/macos-desktop). Keep the app beside `desktop.py`, `neogeo_extractor.py` and `project_files/` in a writable folder.
+2. Open **Neo Geo Extractor.app**. Next to **Source**, choose a game folder or a collection. The scan starts automatically. Use **Scan** to check again after adding games.
+3. Next to **Output**, choose where to save results. The app remembers both locations. Games go into `extracted_neogeo_games/` and the shared BIOS collection goes into `extracted_bios/`.
+4. Select **Raw** to see extractable sources. Pick a game, expand **Extraction details** to check its expected layout and ZIP name, then click **Extract game**. Use **Open log** to review the result.
+
+**Extract all** first collects eligible ZIPs and then processes every game module, even when the list is filtered. Back up previous results before running a batch. A failed extraction can remove existing output for that game. After a batch, select a title and click **Open game log** for its individual report.
+
+### Read the scan results
+
+**All** lists installed modules. **Found** includes raw sources and existing ZIP filename matches. **Raw** includes only detected source files. The summary separately counts matching ZIPs already in the output folder.
+
+A game marked **Existing ZIP** may already ship with its ROM set. When only a ZIP is found, **Show ZIP** reveals it in Finder. The scan matches the filename without verifying the archive contents.
+
+<details>
+<summary>See an existing ZIP in the game library</summary>
+
+![Ghost Pilots with an existing gpilots.zip, its source path and the Show ZIP button](docs/screenshots/existing-zip.png)
+
+</details>
+
+### Copy existing ZIPs
+
+Choose **Copy ZIPs…** to review the files, destinations and reasons for skipping a ZIP. The preview offers two scopes.
+
+- **Top-level folders** checks each folder directly inside Source, including folders without a supported game module.
+- **Detected games only** checks the game folders identified by the raw source scan, even when nested, and groups the copies by game title.
+
+Both modes require `neogeo.zip` somewhere inside each qualifying folder. **Every ZIP under that folder is copied**, including unrelated archives. The originals stay in place. In this example, Ghost Pilots qualifies and Last Resort is skipped because its folder lacks `neogeo.zip`.
+
+<img src="docs/screenshots/copy-zips.png" width="640" alt="Copy ZIPs preview with the Ghost Pilots ROM and BIOS queued and Last Resort skipped">
+
+### Collect loose BIOS files
+
+Normal game extraction runs BIOS collection automatically. To run it independently, choose **Tools → Collect loose BIOS files…**. Select a scan folder and a dedicated game BIOS destination. Optionally enable the master collection to share confirmed BIOS files across games.
+
+The collector checks known hashes and stores supported non-standard extras separately. It can replace loose files and rebuild or remove BIOS ZIPs in the game destination. Conflicting files in the master collection are preserved.
+
+<img src="docs/screenshots/bios.png" width="590" alt="BIOS collection panel with scan folder, game BIOS destination and optional master collection">
+
+### Direct conversion and logs
+
+- **Tools → Build ZIP directly from raw files** offers Metal Slug 3, Metal Slug 4 and The King of Fighters 2003. Choose the folder containing the raw files and a ZIP filename. Direct conversion bypasses folder-name matching, automatic BIOS collection and backups. See the [set compatibility notes](#caution) before using a ROM manager.
+- **Folders → Show all paths** lists working directories. Standalone tools report progress and results in the activity area.
+
+### Build and test on macOS
+
+With the macOS developer tools and Python 3.13 installed, run these commands from the repository folder to rebuild the app and run its regression tests. The tests use temporary synthetic files.
+
+```sh
+sh build.sh
+python3.13 -B -m unittest discover -s tests -v
+```
 
 ## Project Status 
 
@@ -87,9 +144,9 @@ Game detection is controlled by each game module. A module can define expected f
 
 Once a supported game source is detected, the extractor builds the required ROM files from the detected source files using the operations declared in that game module. Depending on the game, this may include slicing source files, joining slices, choosing slices conditionally, searching for a slice by CRC32, applying byte patches, re-encoding DotEmu SFIX or tile data, decoding Neo Geo 4bpp tile data, assembling chunks, or running a custom converter.
 
-The normal extraction process creates new output ZIPs from the processed and verified files. These generated ZIPs are written to the `extracted_neogeo/` folder.
+The normal extraction process creates new output ZIPs from the processed and verified files. These generated ZIPs are written to the `extracted_neogeo_games/` folder.
 
-The extractor also has an existing ZIP collection feature. During batch extraction, or when using `--collect-existing-zips`, it scans the top-level game folders. If a `neogeo.zip` file is found anywhere under a top-level folder, the extractor copies all `.zip` files from that folder into the matching `extracted_neogeo/` output folder.
+The extractor also has an existing ZIP collection feature. During batch extraction, or when using `--collect-existing-zips`, it scans the top-level game folders. If a `neogeo.zip` file is found anywhere under a top-level folder, the extractor copies all `.zip` files from that folder into the matching `extracted_neogeo_games/` output folder.
 
 Copied existing ZIPs are source or vendor ZIPs. They are not generated by the extractor and are not validated as rebuilt emulator output. This feature is intended to preserve existing ZIP files found alongside the supported game data, not to verify or rebuild them.
 
@@ -106,6 +163,10 @@ Amazon Games/
 ├── The King of Fighters 2003/
 ├── other supported game folders...
 └── NeoGeo ROM Extractor/
+    ├── Neo Geo Extractor.app/
+    ├── Desktop.swift
+    ├── build.sh
+    ├── desktop.py
     ├── neogeo_extractor.py
     ├── project_files/
     │   ├── game_modules/
@@ -126,13 +187,15 @@ Amazon Games/
     └── LICENSE
 ```
 
-The top-level folder does not need to be named `Amazon Games`. It could also be a Steam, GOG, or custom game folder. The important part is that the `NeoGeo ROM Extractor` folder sits alongside the supported game folders.
+The top-level folder does not need to be named `Amazon Games`. It could also be a Steam, GOG, or custom game folder. The command-line extractor scans the parent of its own folder. The macOS app lets you choose a different source location.
 
-The extractor may create working/output folders such as `temp/`, `extracted_neogeo/`, `backups/`, `failed/`, and `batch_logs/` when it runs. These are generated locally and are not part of the source release.
+The extractor creates `extracted_neogeo_games/` and `extracted_bios/` locally. Temporary files, backups, failed extraction reports and batch logs live under `project_files/` in `temp/`, `backups/`, `failed/` and `logs/` respectively.
 
-## Requirements 
+## Requirements
 
-- Python 3.10 or newer recommended
+For the command-line extractor on Windows, macOS or Linux, you need the following.
+
+- Python 3.10 or newer
 - A legally obtained supported game release
 - Local access to the required source files for that game
 
@@ -251,26 +314,6 @@ This project currently uses Python's standard library and does not require insta
 
 If both `python` and `python3` are available on your system, prefer `python3` on macOS and Linux.
 
-## macOS desktop app
-
-Open **Neo Geo Extractor.app** alongside `desktop.py`, `neogeo_extractor.py` and `project_files`. This local build uses the installed Python 3.13 framework. To rebuild after editing Swift, run `sh build.sh` with the macOS developer tools installed.
-
-| Control | What it does |
-| --- | --- |
-| Source and Scan | Choosing a folder starts a scan. Scan repeats it. The app remembers both folder choices. |
-| All, Found, Raw | All lists the installed game modules. Found includes ZIP filename matches. Raw shows detected sources for extraction. Neither detection nor a matching ZIP filename verifies a game. |
-| Extraction details | Shows the source subfolders, expected ZIP names and notes supplied by the selected module. |
-| Extract game | Runs the selected module, including its declared transforms, checks and patches or custom converter. It checks for existing ZIPs and collects BIOS files automatically. |
-| Extract all | Collects eligible top-level ZIPs first, then runs every module regardless of library filters. Existing output may be replaced or removed on failure. Keep separate backups. |
-| Copy ZIPs | Reviews the files and destinations before copying. Top-level folders includes all ZIPs beneath each qualifying folder. Detected games only limits collection to detected game folders and uses their game titles. Both require a neogeo.zip inside each qualifying folder. |
-| Tools → Collect loose BIOS files | Scans raw files recursively into a dedicated BIOS folder with an optional master collection. This can rebuild or remove existing BIOS archives in the game BIOS folder. |
-| Tools → Build ZIP directly from raw files | Runs the standalone converter for Metal Slug 3, Metal Slug 4 or The King of Fighters 2003. Choose the actual data folder and ZIP filename. This bypasses game folder name matching, automatic BIOS collection and backups. |
-| Folders → Show all paths | Lists the extractor's working folders. Normal extraction uses `extracted_neogeo_games` and `extracted_bios` under Output. Logs, backups, temporary work and failed runs also use `project_files`. |
-
-**Open log** opens the latest single or batch extraction report. Select a game after a batch and use **Open game log** for that game's verification details. The standalone tools report results in Activity.
-
-Run the desktop regression tests with `python3.13 -B -m unittest discover -s tests -v`. They use temporary synthetic files and do not require game installations.
-
 ## Basic Usage
 
 Place the `NeoGeo ROM Extractor` folder inside the same folder that contains your supported game folders, such as an Amazon Games, Steam, GOG, or custom game folder.
@@ -287,7 +330,7 @@ On Windows, use:
 python neogeo_extractor.py
 ```
 
-By default, the script opens an interactive terminal menu. This is the recommended way to use the extractor.
+By default, the script opens an interactive terminal menu.
 
 From the menu, you can choose:
 
