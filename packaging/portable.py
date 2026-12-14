@@ -1,8 +1,9 @@
-"""Assemble offline x86-64 archives using uv runtimes and the platform wheels."""
+"""Assemble offline desktop archives using uv runtimes and platform dependencies."""
 import hashlib
 from pathlib import Path
 import shutil
 import sys
+import subprocess
 import tarfile
 import tempfile
 import zipfile
@@ -11,6 +12,62 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 NAME = "Neo Geo Extractor"
 PYTHON = "3.13.18"
+
+
+def copy_sources(stage):
+    for name in ("ng_ui.py", "ng_widgets.py", "desktop.py", "neogeo_extractor.py",
+                 "NG-Extract.png", "NG-Extract.icns", "LICENSE", "requirements-desktop.txt", "README.md"):
+        shutil.copyfile(ROOT / name, stage / name)
+    for folder in ("game_modules", "bios", "neogeo"):
+        base = Path("project_files") / folder
+        for source in (ROOT / base).rglob("*"):
+            if source.suffix in (".py", ".json") and source.is_file():
+                dest = stage / source.relative_to(ROOT)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, dest)
+    for name in ("test_desktop.py", "test_ui.py"):
+        (stage / "tests").mkdir(exist_ok=True)
+        shutil.copyfile(ROOT / "tests" / name, stage / "tests" / name)
+    shutil.copytree(ROOT / "packaging", stage / "packaging", ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
+    shutil.copytree(ROOT / "docs/screenshots", stage / "docs/screenshots")
+
+
+def assemble_mac(work):
+    archive = DIST / "Neo-Geo-Extractor-macOS-arm64.zip"
+    runtime = work / "py" / f"cpython-{PYTHON}-macos-aarch64-none"
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        stage = Path(tmp) / NAME
+        stage.mkdir()
+        copy_sources(stage)
+        for name in ("build.sh", "Desktop.swift"):
+            shutil.copyfile(ROOT / name, stage / name)
+        app = NAME + ".app"
+        shutil.copytree(ROOT / app, stage / app, ignore=shutil.ignore_patterns(".DS_Store"))
+        shutil.copytree(runtime, stage / "runtime", symlinks=True,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "pip", "pip-*", "pip3*", "share"))
+        (stage / "START HERE.txt").write_text(
+            "Apple silicon, macOS 14 or later. Extract the complete ZIP to a writable folder.\n"
+            "Keep the app beside its runtime, scripts and project_files. Open Neo Geo Extractor.app.\n"
+            "This build is ad-hoc signed and has not been notarized by Apple.\n"
+            "Choose your Games and Save folders. The scan is read-only. Review before extracting.\n"
+            f"Includes CPython {PYTHON}. See runtime/lib/python3.13/LICENSE.txt and\n"
+            "https://github.com/astral-sh/python-build-standalone/releases/tag/20261211\n",
+            encoding="utf-8")
+        subprocess.run(["codesign", "--verify", "--strict", stage / app], check=True)
+        subprocess.run(["ditto", "-c", "-k", "--keepParent", "--norsrc", "--noextattr",
+                        "--noacl", stage, archive], check=True)
+    print(digest(archive), archive.name, flush=True)
+
+
+def digest(archive):
+    with archive.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def public_metadata(info):
+    info.uid = info.gid = 0
+    info.uname = info.gname = ""
+    return info
 
 
 def assemble(work, windows):
@@ -22,21 +79,7 @@ def assemble(work, windows):
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         stage = Path(tmp) / NAME
         stage.mkdir()
-        for name in ("ng_ui.py", "ng_widgets.py", "desktop.py", "neogeo_extractor.py",
-                     "NG-Extract.png", "NG-Extract.icns", "LICENSE", "requirements-desktop.txt", "README.md"):
-            shutil.copyfile(ROOT / name, stage / name)
-        for folder in ("game_modules", "bios", "neogeo"):
-            base = Path("project_files") / folder
-            for source in (ROOT / base).rglob("*"):
-                if source.suffix in (".py", ".json") and source.is_file():
-                    dest = stage / source.relative_to(ROOT)
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(source, dest)
-        for name in ("test_desktop.py", "test_ui.py"):
-            (stage / "tests").mkdir(exist_ok=True)
-            shutil.copyfile(ROOT / "tests" / name, stage / "tests" / name)
-        shutil.copytree(ROOT / "packaging", stage / "packaging", ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copytree(ROOT / "docs/screenshots", stage / "docs/screenshots")
+        copy_sources(stage)
         shutil.copy(work / launcher, stage / launcher)
         (stage / launcher).chmod(0o755)
         (stage / "START HERE.txt").write_text(
@@ -67,12 +110,15 @@ def assemble(work, windows):
                         z.write(path, path.relative_to(tmp))
         else:
             with tarfile.open(archive, "w:gz", compresslevel=5) as tar:
-                tar.add(stage, arcname=NAME)
-    with archive.open("rb") as f:
-        print(hashlib.file_digest(f, "sha256").hexdigest(), archive.name, flush=True)
+                tar.add(stage, arcname=NAME, filter=public_metadata)
+    print(digest(archive), archive.name, flush=True)
 
 
 if __name__ == "__main__":
     DIST.mkdir(exist_ok=True)
-    assemble(Path(sys.argv[1]).resolve(), windows=True)
-    assemble(Path(sys.argv[1]).resolve(), windows=False)
+    work = Path(sys.argv[1]).resolve()
+    if "--mac" in sys.argv:
+        assemble_mac(work)
+    else:
+        assemble(work, windows=True)
+        assemble(work, windows=False)

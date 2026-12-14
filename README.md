@@ -19,17 +19,17 @@ Rebuild MAME ROM sets from [30 supported Neo Geo PC games](#currently-supported-
 
 | Platform | Download | Open |
 | --- | --- | --- |
-| Windows 10 and later, x64 | [Desktop builds](https://github.com/DrRetroMod/neogeo-rom-extractor/actions/workflows/desktop-tests.yml?query=branch%3Acodex%2Fmacos-desktop) → **Windows-x64** | `Neo Geo Extractor.exe` |
-| Linux desktop, x86-64 | [Desktop builds](https://github.com/DrRetroMod/neogeo-rom-extractor/actions/workflows/desktop-tests.yml?query=branch%3Acodex%2Fmacos-desktop) → **Linux-x64** | `Neo Geo Extractor` |
-| macOS 27.2 or later, Apple silicon | [Download this branch](https://github.com/DrRetroMod/neogeo-rom-extractor/archive/refs/heads/codex/macos-desktop.zip) | `Neo Geo Extractor.app` |
+| Windows 10 and later, x64 | [Windows ZIP](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.0/Neo-Geo-Extractor-Windows-x64.zip) | `Neo Geo Extractor.exe` |
+| Linux desktop, x86-64 | [Linux tar.gz](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.0/Neo-Geo-Extractor-Linux-x64.tar.gz) | `Neo Geo Extractor` |
+| macOS 14 and later, Apple silicon | [macOS ZIP](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.0/Neo-Geo-Extractor-macOS-arm64.zip) | `Neo Geo Extractor.app` |
 
-**Windows and Linux** · Sign in to GitHub, open the latest successful run for this branch and select your platform under **Artifacts**. Unpack the downloaded ZIP, then extract the archive inside it. The portable builds include Python and Qt. If a build has expired, you can [run the app from source](#build-from-source).
+**Extract the whole archive** to a writable location outside your games folder. Keep the app, runtime, scripts and `project_files/` together. The extractor saves logs and backups beside the app. All three downloads include Python. The Windows and Linux builds also include Qt.
 
-**Linux** · Use a glibc-based distribution with a graphical session, OpenGL and the X11 or Wayland libraries for Qt. Extract the `.tar.gz` with file permissions intact. On Debian and Ubuntu, `libxcb-cursor0` supplies the XCB cursor library.
+- **Windows** may show a warning because the launcher is unsigned.
+- **Linux** needs a glibc-based distribution with a graphical session, OpenGL and the X11 or Wayland libraries for Qt. Extract the `.tar.gz` with file permissions intact. On Debian and Ubuntu, `libxcb-cursor0` supplies the XCB cursor library.
+- **macOS** may block the app because it is ad-hoc signed and has not been notarized by Apple.
 
-**macOS** · The app uses the Python 3.13 framework at `/Library/Frameworks/Python.framework/Versions/3.13/bin/python3`. Keep the app beside `desktop.py`, `neogeo_extractor.py` and `project_files/`.
-
-Keep the entire extracted app folder together in a writable location outside your games folder. The extractor saves logs and backups beside the app.
+[Release notes](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.3.0) · [SHA-256 checksums](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.3.0/SHA256SUMS.txt)
 
 ## First scan
 
@@ -117,7 +117,7 @@ Both scopes look for `neogeo.zip` anywhere under each candidate folder. **Copy Z
 
 ## Build from source
 
-Download or clone the [desktop branch](https://github.com/DrRetroMod/neogeo-rom-extractor/tree/codex/macos-desktop). Run these commands from its root with Python 3.13.
+Download or clone the [main branch](https://github.com/DrRetroMod/neogeo-rom-extractor/tree/main). Run these commands from its root with Python 3.13.
 
 <details>
 <summary>Windows PowerShell</summary>
@@ -144,7 +144,7 @@ python3.13 -m venv .venv
 <details>
 <summary>macOS</summary>
 
-Install the macOS developer tools and the Python 3.13 framework, then rebuild the native app.
+On Apple silicon, install the macOS developer tools and the Python 3.13 framework from python.org, then rebuild the native app.
 
 ```sh
 sh build.sh
@@ -154,7 +154,7 @@ sh build.sh
 
 Run `python -B -m unittest discover -s tests -v` with the same interpreter to check the app using temporary files. The Qt tests run offscreen when PySide6 is installed.
 
-On macOS or Linux, `sh packaging/build.sh` downloads the two Python runtimes, Qt wheels and cross-compiler into a temporary directory, then creates the Windows and Linux archives under `dist/`. The build excludes user settings, games, logs, backups and extracted files.
+On macOS or Linux, `sh packaging/build.sh` downloads the two Python runtimes, Qt wheels and cross-compiler into a temporary directory, then creates the Windows and Linux archives under `dist/`. On Apple silicon, `sh packaging/build-mac.sh` rebuilds the app and creates the macOS ZIP with its own Python runtime. The builds exclude user settings, games, logs, backups and extracted files.
 
 ## Project Status
 

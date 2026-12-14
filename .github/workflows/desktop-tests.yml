@@ -1,7 +1,7 @@
 name: Desktop builds and tests
 on:
   push:
-    branches: [codex/macos-desktop]
+    branches: [main, codex/macos-desktop]
   workflow_dispatch:
   pull_request:
     paths:

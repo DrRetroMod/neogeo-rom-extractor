@@ -237,8 +237,10 @@ struct Notice: Identifiable {
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
-            process.executableURL = URL(fileURLWithPath: "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3")
-            process.arguments = ["-B","-u",home.appendingPathComponent("desktop.py").path,
+            let runtime = home.appendingPathComponent("runtime/bin/python3.13")
+            process.executableURL = FileManager.default.isExecutableFile(atPath:runtime.path)
+                ? runtime : URL(fileURLWithPath:"/Library/Frameworks/Python.framework/Versions/3.13/bin/python3")
+            process.arguments = ["-E","-s","-X","utf8","-B","-u",home.appendingPathComponent("desktop.py").path,
                                  action,source ?? folder,id,target ?? output,master,folder]
             if canCancel { process.arguments?.append("--cancellable") }
             if action == "all" && !includeBIOS { process.arguments?.append("--no-bios") }
@@ -350,7 +352,7 @@ struct Notice: Identifiable {
             } catch {
                 status = "Error · See activity"
                 log += error.localizedDescription
-                notice = Notice("Couldn’t start the extractor", error.localizedDescription + "\n\nCheck that the Python 3.13 framework and the desktop scripts are installed.")
+                notice = Notice("Couldn’t start the extractor", error.localizedDescription + "\n\nKeep the app, runtime and desktop scripts together. Source builds need the Python 3.13 framework.")
             }
         }
     }
