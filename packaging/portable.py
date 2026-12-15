@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -57,8 +58,28 @@ def macos(work, runtime):
     return dmg
 
 
+def check_glibc(appdir):
+    """Reject hosts or wheels that raise the minimum above Ubuntu 22.04."""
+    highest = (0, 0)
+    for path in appdir.rglob("*"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            if stream.read(4) != b"\x7fELF":
+                continue
+        versions = subprocess.check_output(["readelf", "--version-info", "--wide", path])
+        for match in re.findall(rb"GLIBC_(\d+)\.(\d+)", versions):
+            version = tuple(map(int, match))
+            if version > (2, 35):
+                raise RuntimeError(f"{path.name} needs GLIBC_{version[0]}.{version[1]}. "
+                                   "Build on Ubuntu 22.04 with a compatible Python runtime.")
+            highest = max(highest, version)
+    print(f"Highest required glibc version in AppDir: {highest[0]}.{highest[1]}")
+
+
 def appimage(work, appdir):
     # Type 2 AppImage = a runtime followed by a SquashFS filesystem.
+    check_glibc(appdir)
     runtime = work / "runtime"
     run("curl", "--fail", "--location", "--retry", "3", "-o", runtime, RUNTIME)
     if hashlib.sha256(runtime.read_bytes()).hexdigest() != RUNTIME_HASH:
@@ -67,11 +88,11 @@ def appimage(work, appdir):
     shutil.copy(ROOT / "NG-Extract.png", appdir / "ng-extract.png")
     (appdir / ".DirIcon").symlink_to("ng-extract.png")
     (appdir / "ng-extract.desktop").write_text(
-        "[Desktop Entry]\nType=Application\nName=Neo Geo Extractor\nExec=ng-extract\n"
+        "[Desktop Entry]\nType=Application\nName=Neo Geo ROM Extractor\nExec=ng-extract\n"
         "Icon=ng-extract\nTerminal=false\nCategories=Utility;\n", encoding="utf-8")
     fs = work / "app.squashfs"
     run("mksquashfs", appdir, fs, "-noappend", "-all-root", "-comp", "zstd", "-no-progress")
-    image = DIST / "Neo-Geo-Extractor-Linux-x64.AppImage"
+    image = DIST / "Neo_Geo_ROM_Extractor-1.3.2-x86_64.AppImage"
     with image.open("wb") as out:
         for path in (runtime, fs):
             with path.open("rb") as part:

@@ -17,6 +17,7 @@ from ng_widgets import (ArchivePanel, BiosPanel, GameRow, GREEN, MUTED, ORANGE,
                         RED, ROOT, Panel, PathLabel, box, button, choose_folder,
                         label, logo, theme)
 
+APP_NAME = "Neo Geo ROM Extractor" if sys.platform == "linux" else "Neo Geo Extractor"
 WRITES = {"one", "all", "collect", "collectDetected", "bios", "biosShared"}
 TITLES = dict(library="Loading modules", scan="Scanning", preview="Checking ZIPs",
               one="Extracting game", all="Checking for existing ZIPs", paths="Extractor paths",
@@ -43,7 +44,7 @@ class Extractor(QMainWindow):
         super().__init__()
         self.root = root
         self.settings = settings if settings is not None else QSettings("NG Extract", "Neo Geo Extractor")
-        self.setWindowTitle("Neo Geo Extractor")
+        self.setWindowTitle(APP_NAME)
         self.setWindowIcon(QIcon(str(ROOT / "NG-Extract.png")))
         self.resize(1050, 800)
         self.setMinimumSize(900, 625)
@@ -738,7 +739,7 @@ class Extractor(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
-    app.setApplicationName("Neo Geo Extractor")
+    app.setApplicationName(APP_NAME)
     theme(app)
     window = Extractor()
     screen = app.primaryScreen().availableGeometry()
