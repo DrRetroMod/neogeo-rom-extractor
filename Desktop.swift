@@ -47,16 +47,6 @@ struct Event: Decodable {
     let summary: String?
 }
 
-struct Notice: Identifiable {
-    let id = UUID()
-    let title: String
-    let message: String
-    init(_ title: String, _ message: String) {
-        self.title = title
-        self.message = message
-    }
-}
-
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var writer: Model?
 
@@ -436,12 +426,47 @@ struct BIOSPanel: View {
     }
 }
 
+struct UpdateBar: View {
+    @ObservedObject var updater: Updater
+    let busy: Bool
+
+    var body: some View {
+        HStack(spacing:10) {
+            switch updater.stage {
+            case .available(let release):
+                Label("Version \(release.version) is available. You have \(updater.version).", systemImage:"arrow.down.circle")
+                Spacer()
+                Button("What’s new") { updater.openRelease() }
+                Button("Update") { Task { await updater.download() } }
+                Button("Later") { updater.hidden = true }
+            case .downloading(let release, let percent):
+                Text("Downloading version \(release.version)").monospacedDigit()
+                ProgressView(value:Double(percent), total:100).progressViewStyle(.linear)
+            case .ready(let release, _):
+                Label("Version \(release.version) is downloaded and its signature is valid.", systemImage:"checkmark.seal")
+                Spacer()
+                Button("Restart and update") { Task { await updater.installAndReopen() } }.disabled(busy)
+                Button("Later") { updater.hidden = true }
+            case .installing(let release):
+                ProgressView().controlSize(.small)
+                Text("Installing version \(release.version)")
+                Spacer()
+            case .idle, .checking:
+                EmptyView()
+            }
+        }.fontWeight(.medium).padding(.horizontal,20).padding(.vertical,8).background(arcadeOrange.opacity(0.16))
+    }
+}
+
 struct Screen: View {
+    @ObservedObject var updater: Updater
     @StateObject var m = Model()
     @State var query = ""
     @State var filter = 1
     @State var showBIOS = false
     @State var confirmAll = false
+    @AppStorage("checkUpdates") var checkUpdates = true
+    var installing: Bool { if case .installing = updater.stage { true } else { false } }
     @AppStorage("includeBatchBIOS") var includeBIOS = true
     @State var confirmGame = false
     var currentGame: Game? { m.games.first { $0.id == m.selected } }
@@ -861,12 +886,24 @@ struct Screen: View {
         }
     }
     var body: some View {
-        Group {
-            if m.configured { workspace } else { setup }
+        VStack(spacing:0) {
+            if !updater.hidden && updater.stage != .idle && updater.stage != .checking {
+                UpdateBar(updater:updater, busy:m.busy)
+            }
+            Group {
+                if m.configured { workspace } else { setup }
+            }.disabled(installing)
         }
         .frame(minWidth:900,minHeight:700).background(ink).tint(arcadeOrange).preferredColorScheme(.dark)
         .interactiveDismissDisabled(m.busy)
         .onAppear { m.restoreLocations() }
+        .task { if checkUpdates { await updater.check(asked:false) } }
+        .background {
+            // A view can present only one alert, so update messages get their own.
+            Color.clear.alert(item:$updater.notice) { notice in
+                Alert(title:Text(notice.title),message:Text(notice.message),dismissButton:.default(Text("OK")))
+            }
+        }
         .onChange(of: m.status) { _, value in
             if value == "Scanning" { query = ""; filter = 1 }
         }
@@ -887,7 +924,15 @@ struct Screen: View {
 
 @main struct Extractor: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var updater = Updater()
+    @AppStorage("checkUpdates") private var checkUpdates = true
     var body: some Scene {
-        Window("Neo Geo Extractor",id:"main") { Screen() }.defaultSize(width:980,height:760)
+        Window("Neo Geo Extractor",id:"main") { Screen(updater:updater) }.defaultSize(width:980,height:760)
+            .commands {
+                CommandGroup(after:.appInfo) {
+                    Button("Check for Updates…") { Task { await updater.check(asked:true) } }
+                    Toggle("Check for Updates When Opened", isOn:$checkUpdates)
+                }
+            }
     }
 }

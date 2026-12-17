@@ -8,6 +8,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ng_version import UPDATE_KEY, VERSION
+
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 NAME = "Neo Geo Extractor"
@@ -111,7 +114,7 @@ def appimage(work, appdir):
         "Icon=ng-extract\nTerminal=false\nCategories=Utility;\n", encoding="utf-8")
     fs = work / "app.squashfs"
     run("mksquashfs", appdir, fs, "-noappend", "-all-root", "-comp", "zstd", "-no-progress")
-    image = DIST / "Neo_Geo_ROM_Extractor-1.4.0-x86_64.AppImage"
+    image = DIST / f"Neo_Geo_ROM_Extractor-{VERSION}-x86_64.AppImage"
     with image.open("wb") as out:
         for path in (runtime, fs):
             with path.open("rb") as part:
@@ -138,7 +141,7 @@ def qt(work):
     run(sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm", "--noupx",
         "--name", "ng-extract", "--paths", ROOT, "--specpath", work,
         "--workpath", work / "build", "--distpath", work / "out",
-        "--add-data", f"{data}:.", *options, ROOT / "packaging/entry.py", cwd=work)
+        "--copy-metadata", "cryptography", "--add-data", f"{data}:.", *options, ROOT / "packaging/entry.py", cwd=work)
     if windows:
         exe = DIST / "Neo-Geo-Extractor-Windows-x64.exe"
         shutil.copyfile(work / "out/ng-extract.exe", exe)
@@ -148,6 +151,8 @@ def qt(work):
 
 def main():
     DIST.mkdir(exist_ok=True)
+    if not UPDATE_KEY:
+        print("WARNING: ng_version.py has no update key, so this build can't install updates.")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         if sys.platform == "darwin":

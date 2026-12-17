@@ -34,6 +34,8 @@ Each download includes the runtime and game modules. No support files need to si
 
 **Theme** · On Windows and Linux, the app follows your desktop’s light or dark setting. To choose one yourself, set **Theme** to **Light** or **Dark** on the setup screen or at the bottom of the game list. Desktops that don’t report a preference get the light theme.
 
+**Updates** · The app checks GitHub for a new version when it opens. Nothing is downloaded until you choose **Update**. Each update must be signed with this project’s release key and match its signed checksum, or the app refuses to install it. Finish any extraction, then choose **Restart and update**. To turn the check off, use **Updates** below the game list on Windows and Linux, or the **Neo Geo Extractor** menu on macOS. v1.4.0 and earlier can’t update themselves, so download the next version yourself.
+
 **Upgrading from v1.3.0?** Keep the previous folder until you’ve checked `project_files/backups/`, `project_files/failed/` and `project_files/logs/` for anything you want to keep. The new app puts these folders under **Save folder**. It leaves earlier backups in place.
 
 [Release notes](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.4.0) · [SHA-256 checksums](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.4.0/SHA256SUMS.txt)
@@ -193,6 +195,14 @@ Build on each target system using Python 3.13. The output goes into `dist/`.
 - **Windows x64 and Linux x86-64** · Activate your virtual environment, install the build dependencies with `python -m pip install -r packaging/requirements-build.txt`, then run `python -B packaging/portable.py`. For Linux releases, build on Ubuntu 22.04 with `binutils`, `curl`, `squashfs-tools` and `zsync` installed. Attach the generated `.zsync` file to the GitHub release next to the AppImage, so that AppImageUpdate can find it. Packaging rejects bundled binaries that require glibc newer than 2.35. The Linux workflow also checks that the main window opens and stays visible offline on X11. The build launches the packaged app offscreen and checks scanning and copying with temporary files.
 - **Apple silicon** · Run `sh packaging/build-mac.sh` to compile the SwiftUI app, bundle Python and the worker, sign locally and create the DMG.
 
+### Sign a release
+
+`ng_version.py` holds the version for every platform and the public half of the release key. The apps only install updates signed with the private half.
+
+1. Once, run `sh packaging/sign.sh keygen`. Commit the changed `ng_version.py` and back up the private key and its passphrase offline. If you lose either one, installed apps will reject every later update.
+2. Build all three downloads with that `ng_version.py` and put them in one folder.
+3. Run `sh packaging/sign.sh sign FOLDER`, then attach the new `update.json` to the GitHub release with the downloads. Publish the release only after all files are attached.
+
 ## Currently Supported Games
 
 The extractor supports 30 titles. Each game needs a compatible PC release with the expected local files. Select **All supported games** in the app to check folder names and required files.
@@ -302,7 +312,7 @@ This repository does not include:
 
 ## Third-party software
 
-All three downloads include CPython. The macOS interface uses SwiftUI. Windows and Linux bundle Qt, PySide6 Essentials and Shiboken 6.8.3 using PyInstaller. See the [Qt sources](https://download.qt.io/archive/qt/6.8/6.8.3/), [Qt for Python sources](https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.8.3), [LGPL licence](packaging/LGPL-3.0.txt) and [build scripts](packaging/). Linux uses the [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108).
+All three downloads include CPython. The macOS interface uses SwiftUI. Windows and Linux bundle Qt, PySide6 Essentials, Shiboken 6.8.3 and [cryptography](https://github.com/pyca/cryptography) using PyInstaller. See the [Qt sources](https://download.qt.io/archive/qt/6.8/6.8.3/), [Qt for Python sources](https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.8.3), [LGPL licence](packaging/LGPL-3.0.txt) and [build scripts](packaging/). Linux uses the [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108).
 
 ## Credits and Acknowledgements
 

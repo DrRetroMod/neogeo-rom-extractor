@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTextBrowser, QVBoxLayout,
 )
 
+from ng_update import RELEASES, UpdateError, Updater
+from ng_version import VERSION
 from ng_widgets import (ArchivePanel, BiosPanel, COLORS, DropDown, GameRow, ROOT, Panel,
                         PathLabel, box, button, choose_folder, label, logo, theme)
 
@@ -41,7 +43,7 @@ def valid_folder(path, save):
 
 
 class Extractor(QMainWindow):
-    def __init__(self, root=ROOT, settings=None):
+    def __init__(self, root=ROOT, settings=None, updater=None):
         super().__init__()
         self.root = root
         self.settings = settings if settings is not None else QSettings("NG Extract", "Neo Geo Extractor")
@@ -70,14 +72,128 @@ class Extractor(QMainWindow):
         hints = QApplication.styleHints()
         hints.setColorScheme(THEMES[self.theme_mode])
         theme(QApplication.instance(), self.theme_mode)
+        self.updater = updater or Updater(self)
         self.pages = QStackedWidget()
-        self.setCentralWidget(self.pages)
+        central, layout = box("page", gap=0)
+        layout.addWidget(self.update_banner())
+        layout.addWidget(self.pages, 1)
+        self.setCentralWidget(central)
         self.setup_page()
         self.workspace()
         QShortcut(QKeySequence.Quit, self, activated=self.close)
         QShortcut("Ctrl+F", self, activated=self.search.setFocus)
         hints.colorSchemeChanged.connect(self.apply_theme)
         QTimer.singleShot(0, self.restore)
+        if self.updater.target:
+            # Give an app that just restarted time to let go of its old file.
+            QTimer.singleShot(5000, self.updater.clean)
+            if self.settings.value("checkUpdates", True, type=bool):
+                QTimer.singleShot(0, self.updater.check)
+
+    def update_banner(self):
+        self.update_frame, row = box("summary", True, (20, 7, 20, 7))
+        self.update_text = label("", "strong", True)
+        row.addWidget(self.update_text, 1)
+        self.update_news = button("What’s new", self.open_release)
+        self.update_now = button("Update", self.start_update)
+        self.update_restart = button("Restart and update", self.install_update)
+        self.update_later = button("Later", self.update_frame.hide)
+        self.update_buttons = (self.update_news, self.update_now, self.update_restart, self.update_later)
+        for control in self.update_buttons:
+            row.addWidget(control)
+            control.hide()
+        self.update_frame.hide()
+        self.asked = self.updating = False
+        self.updater.checked.connect(self.update_checked)
+        self.updater.progress.connect(self.update_progress)
+        self.updater.ready.connect(self.update_ready)
+        self.updater.failed.connect(self.update_failed)
+        return self.update_frame
+
+    def updates_button(self):
+        item = button("Updates  ▾")
+        menu = QMenu(item)
+        menu.addAction(f"Version {VERSION}").setEnabled(False)
+        menu.addAction("Check for updates", self.check_updates)
+        self.auto_check = menu.addAction("Check when the app opens")
+        self.auto_check.setCheckable(True)
+        self.auto_check.setChecked(self.settings.value("checkUpdates", True, type=bool))
+        self.auto_check.toggled.connect(lambda on: self.settings.setValue("checkUpdates", on))
+        item.setMenu(menu)
+        return item
+
+    def show_update(self, text, *buttons):
+        self.update_text.setText(text)
+        for control in self.update_buttons:
+            control.setVisible(control in buttons)
+        self.update_frame.show()
+
+    def open_release(self):
+        release = self.updater.release
+        QDesktopServices.openUrl(QUrl(f"{RELEASES}/tag/v{release.version}" if release else RELEASES + "/latest"))
+
+    def check_updates(self):
+        if not self.updater.key:
+            self.open_release()
+        elif not self.updater.reply and self.update_restart.isHidden():
+            self.asked = True
+            self.updater.check()
+        elif self.updating or not self.update_restart.isHidden():
+            self.update_frame.show()
+
+    def update_checked(self, release):
+        asked, self.asked = self.asked, False
+        if release:
+            self.update_now.setText("Update" if self.updater.target else "Open download page")
+            self.show_update(f"Version {release.version} is available. You have {self.updater.version}.",
+                             self.update_news, self.update_now, self.update_later)
+        elif asked:
+            self.message("You’re up to date", f"Version {self.updater.version} is the latest version.")
+
+    def start_update(self):
+        if not self.updater.target:
+            self.open_release()
+            return
+        self.updating = True
+        self.update_progress(0)
+        self.updater.download()
+
+    def update_progress(self, percent):
+        self.show_update(f"Downloading version {self.updater.release.version}  ·  {percent}%")
+
+    def update_ready(self):
+        self.updating = False
+        self.show_update(f"Version {self.updater.release.version} is downloaded and its signature is valid.",
+                         self.update_restart, self.update_later)
+        self.update_restart.setEnabled(not self.action)
+
+    def update_failed(self, text):
+        # A failed automatic check stays quiet, for example when the computer is offline.
+        updating, self.updating = self.updating, False
+        asked, self.asked = self.asked, False
+        if updating:
+            self.update_now.setText("Try again")
+            self.show_update("The update wasn’t installed.", self.update_news, self.update_now, self.update_later)
+        if updating or asked:
+            self.message("Couldn’t update", text)
+
+    def install_update(self):
+        if self.action:
+            return
+        try:
+            self.updater.install()
+        except UpdateError as problem:
+            self.updating = True
+            self.update_failed(str(problem))
+            return
+        self.settings.sync()
+        self.hide()
+        if not self.updater.restart():
+            self.message("Update installed", "Open the app again to use the new version.")
+        # The program file has changed, so leave without loading anything else from it.
+        self.exit_now(0)
+
+    exit_now = staticmethod(os._exit)
 
     def theme_picker(self):
         row = QHBoxLayout()
@@ -210,6 +326,7 @@ class Extractor(QMainWindow):
         self.list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         left.addWidget(self.list, 1)
         left.addLayout(self.theme_picker())
+        left.addWidget(self.updates_button())
         self.search.textChanged.connect(self.fill_list)
         self.filter.currentIndexChanged.connect(self.fill_list)
         self.list.currentItemChanged.connect(self.selected_changed)
@@ -572,6 +689,7 @@ class Extractor(QMainWindow):
         self.cancel.setEnabled(not self.cancelling)
         self.open_log.setVisible(bool(self.report))
         self.show_result.setVisible(bool(self.reveal))
+        self.update_restart.setEnabled(not self.action)
         self.update_bar()
         self.fill_list()
 
@@ -585,6 +703,7 @@ class Extractor(QMainWindow):
         if action == "bios" and (not source or not target):
             return
         self.action = action
+        self.update_restart.setEnabled(False)
         self.running_game = game
         self.cancelled = self.cancelling = False
         self.active = None

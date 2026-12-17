@@ -18,6 +18,8 @@
 	<string>6</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>NGUpdateKey</key>
+	<string></string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

@@ -27,7 +27,7 @@ jobs:
           # Match the catalog baseline. setup-python selects a host-specific libpython.
           - os: ubuntu-22.04
             name: Linux-x64
-            filename: Neo_Geo_ROM_Extractor-1.4.0-x86_64.AppImage
+            filename: Neo_Geo_ROM_Extractor-*-x86_64.AppImage
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -47,10 +47,13 @@ jobs:
       - run: python -B -m unittest discover -s tests -v
       - name: Build and smoke-test the packaged application
         run: python -B packaging/portable.py
+      - name: Update the packaged application
+        shell: bash
+        run: python -B packaging/test-update.py dist/${{ matrix.filename }}
       - name: Check the AppImage desktop entry and launch offline on X11
         if: runner.os == 'Linux'
         run: |
-          image="$PWD/dist/${{ matrix.filename }}"
+          image=$(echo "$PWD"/dist/${{ matrix.filename }})
           sudo unshare --net --setgid="$(id -g)" --setuid="$(id -u)" -- \
             env HOME="$(mktemp -d)" QT_QPA_PLATFORM=xcb xvfb-run -a bash packaging/test-linux.sh "$image"
       - uses: actions/upload-artifact@v4
