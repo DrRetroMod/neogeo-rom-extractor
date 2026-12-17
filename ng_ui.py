@@ -8,16 +8,17 @@ from pathlib import Path
 from PySide6.QtCore import QProcess, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QFontDatabase, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit,
+    QApplication, QCheckBox, QGridLayout, QHBoxLayout, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMenu, QPlainTextEdit, QProgressBar,
     QStackedWidget, QTextBrowser, QVBoxLayout,
 )
 
-from ng_widgets import (ArchivePanel, BiosPanel, GameRow, GREEN, MUTED, ORANGE,
-                        RED, ROOT, Panel, PathLabel, box, button, choose_folder,
-                        label, logo, theme)
+from ng_widgets import (ArchivePanel, BiosPanel, COLORS, DropDown, GameRow, ROOT, Panel,
+                        PathLabel, box, button, choose_folder, label, logo, theme)
 
 APP_NAME = "Neo Geo ROM Extractor" if sys.platform == "linux" else "Neo Geo Extractor"
+THEMES = {"system": Qt.ColorScheme.Unknown, "light": Qt.ColorScheme.Light,
+          "dark": Qt.ColorScheme.Dark}
 WRITES = {"one", "all", "collect", "collectDetected", "bios", "biosShared"}
 TITLES = dict(library="Loading modules", scan="Scanning", preview="Checking ZIPs",
               one="Extracting game", all="Checking for existing ZIPs", paths="Extractor paths",
@@ -62,17 +63,60 @@ class Extractor(QMainWindow):
         self.summary = ""
         self.expanded = set()
         self.report = self.reveal = ""
+        self.theme_mode = self.settings.value("theme", "system", type=str)
+        if self.theme_mode not in THEMES:
+            self.theme_mode = "system"
+        self.theme_pickers = []
+        hints = QApplication.styleHints()
+        hints.setColorScheme(THEMES[self.theme_mode])
+        theme(QApplication.instance(), self.theme_mode)
         self.pages = QStackedWidget()
         self.setCentralWidget(self.pages)
         self.setup_page()
         self.workspace()
         QShortcut(QKeySequence.Quit, self, activated=self.close)
         QShortcut("Ctrl+F", self, activated=self.search.setFocus)
+        hints.colorSchemeChanged.connect(self.apply_theme)
         QTimer.singleShot(0, self.restore)
+
+    def theme_picker(self):
+        row = QHBoxLayout()
+        row.addWidget(label("Theme", "muted"))
+        picker = DropDown()
+        picker.addItems(["System", "Light", "Dark"])
+        picker.setAccessibleName("Theme")
+        picker.setToolTip("System follows your desktop’s light or dark setting")
+        picker.setCurrentIndex(list(THEMES).index(self.theme_mode))
+        picker.activated.connect(lambda index: self.set_theme(list(THEMES)[index]))
+        row.addWidget(picker, 1)
+        self.theme_pickers.append(picker)
+        return row
+
+    def set_theme(self, mode):
+        self.theme_mode = mode
+        self.settings.setValue("theme", mode)
+        for picker in self.theme_pickers:
+            picker.setCurrentIndex(list(THEMES).index(mode))
+        # Also updates native parts such as the Windows title bar.
+        QApplication.styleHints().setColorScheme(THEMES[mode])
+        self.apply_theme()
+
+    def apply_theme(self):
+        theme(QApplication.instance(), self.theme_mode)
+        self.update_rows()
+        dialog = QApplication.activeModalWidget()
+        if isinstance(dialog, ArchivePanel):
+            dialog.populate()
 
     def setup_page(self):
         page, layout = box("page", margin=24, gap=15)
         self.pages.addWidget(page)
+        top = self.theme_picker()
+        picker = self.theme_pickers[0]
+        picker.setFixedWidth(115)
+        top.setStretchFactor(picker, 0)
+        top.insertStretch(0, 1)
+        layout.addLayout(top)
         layout.addStretch()
         layout.addWidget(logo(106), 0, Qt.AlignCenter)
         layout.addWidget(label("Neo Geo ROM Extractor", "big"), 0, Qt.AlignCenter)
@@ -140,7 +184,7 @@ class Extractor(QMainWindow):
         layout.addWidget(bar)
         split, columns = box(horizontal=True, gap=0)
         layout.addWidget(split, 1)
-        side, left = box("sidebar", margin=(13, 15, 12, 0), gap=12)
+        side, left = box("sidebar", margin=(13, 15, 12, 12), gap=12)
         self.sidebar = side
         side.setFixedWidth(293)
         columns.addWidget(side)
@@ -150,7 +194,7 @@ class Extractor(QMainWindow):
         left.addWidget(self.search)
         filters = QHBoxLayout()
         filters.addWidget(label("Show", "muted"))
-        self.filter = QComboBox()
+        self.filter = DropDown()
         self.filter.addItems(["Your games", "Ready to extract", "All supported games"])
         self.filter.setToolTip("Filters change this list only. Extract all checks every supported game.")
         filters.addWidget(self.filter, 1)
@@ -165,6 +209,7 @@ class Extractor(QMainWindow):
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         left.addWidget(self.list, 1)
+        left.addLayout(self.theme_picker())
         self.search.textChanged.connect(self.fill_list)
         self.filter.currentIndexChanged.connect(self.fill_list)
         self.list.currentItemChanged.connect(self.selected_changed)
@@ -319,20 +364,20 @@ class Extractor(QMainWindow):
         result = self.outcomes.get(key, {}).get("status")
         copied = any(g["rom"].casefold() in row["names"] for row in self.copied)
         if key == self.active:
-            status, color = "Working", ORANGE
+            status, color = "Working", "orange"
         elif copied and (result == "NOT FOUND" or not result and (self.action != "all" or not d.get("found"))):
-            status, color = "✓  Copied", GREEN
+            status, color = "✓  Copied", "green"
         elif result:
-            status, color = {"SUCCESS": ("✓  Done", GREEN), "FAILED": ("Failed", RED),
-                             "CANCELLED": ("Cancelled", ORANGE)}.get(result, ("Skipped", MUTED))
+            status, color = {"SUCCESS": ("✓  Done", "green"), "FAILED": ("Failed", "red"),
+                             "CANCELLED": ("Cancelled", "orange")}.get(result, ("Skipped", "muted"))
         elif self.action == "all" and d.get("found"):
-            status, color = "Queued", MUTED
+            status, color = "Queued", "muted"
         elif d.get("existing"):
-            status, color = "Saved", MUTED
+            status, color = "Saved", "muted"
         elif d.get("found"):
-            status, color = "Ready", ORANGE
+            status, color = "Ready", "orange"
         else:
-            status, color = ("" if d.get("archive") else "Missing"), MUTED
+            status, color = ("" if d.get("archive") else "Missing"), "muted"
         return g["title"], g["rom"], bool(d.get("archive")), status, color
 
     def fill_list(self):
@@ -404,11 +449,11 @@ class Extractor(QMainWindow):
             return
         game = self.games[key]
         heading = "GAME FILES FOUND" if raw else "EXISTING ROM ZIP" if archive else "NOT FOUND"
-        html = [f'<b style="color:{ORANGE};font-size:11px;letter-spacing:1px">{heading}</b>',
+        html = [f'<b style="color:{COLORS["orange"]};font-size:11px;letter-spacing:1px">{heading}</b>',
                 f'<h2 style="font-size:23px;margin-bottom:15px">{escape(game["title"])}</h2>']
         outcome = self.outcomes.get(key)
         if self.active == key:
-            html.append(f'<p style="color:{ORANGE}">Processing this game</p>')
+            html.append(f'<p style="color:{COLORS["orange"]}">Processing this game</p>')
         elif outcome:
             state = outcome["status"].replace("NOT FOUND", "Skipped · No raw files")
             link = ' &nbsp; <a href="log">Open game log</a>' if outcome.get("log_path") else ""
@@ -422,7 +467,7 @@ class Extractor(QMainWindow):
         html.append('<table cellpadding="0" cellspacing="0" width="100%">')
         for title, value in fields:
             if value:
-                html.append(f'<tr><td width="115" style="padding-bottom:13px;color:{MUTED}">{title}</td>'
+                html.append(f'<tr><td width="115" style="padding-bottom:13px;color:{COLORS["muted"]}">{title}</td>'
                             f'<td style="padding-bottom:13px">{escape(str(value))}</td></tr>')
         html.append('</table>')
         if archive:
@@ -430,20 +475,20 @@ class Extractor(QMainWindow):
             note = row.get("reason") or "Copy ZIPs and Extract all both include this archive."
             if any(game["rom"].casefold() in r["names"] for r in self.copied):
                 note = "A matching ZIP was copied. The original stays in place."
-            html.append(f'<p style="color:{MUTED}">{escape(note)} Matched by filename only. Contents haven’t been verified.</p>')
+            html.append(f'<p style="color:{COLORS["muted"]}">{escape(note)} Matched by filename only. Contents haven’t been verified.</p>')
         if not raw:
             html.append("<p>" + ("This ZIP already exists and needs no extraction." if archive else
                                  "Check the folder names and required files, then scan again.") + "</p>")
         for part, title in [("folders", "Recognised folder names"), ("details", "Extraction details")]:
             arrow = "▾" if part in self.expanded else "▸"
-            html.append(f'<p><a style="color:#eeeeef;text-decoration:none" href="{part}">{arrow} &nbsp;{title}</a></p>')
+            html.append(f'<p><a style="color:{COLORS["text"]};text-decoration:none" href="{part}">{arrow} &nbsp;{title}</a></p>')
             if part in self.expanded:
                 if part == "folders":
                     text = "  •  ".join(game["folders"])
                 else:
                     places = ", ".join("game folder" if f == "." else f for f in game["subfolders"])
                     text = "Look in  " + places + "\nCreates  " + ", ".join(game["outputs"]) + "\n\n" + game["notes"]
-                html.append('<p style="color:#c3c7ce">' + escape(text).replace("\n", "<br>") + "</p>")
+                html.append(f'<p style="color:{COLORS["soft"]}">' + escape(text).replace("\n", "<br>") + "</p>")
         self.details.setHtml("".join(html))
 
     def single_dialog(self):
@@ -740,7 +785,6 @@ class Extractor(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    theme(app)
     window = Extractor()
     screen = app.primaryScreen().availableGeometry()
     window.resize(min(1050, screen.width() - 24), min(800, screen.height() - 48))

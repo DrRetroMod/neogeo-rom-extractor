@@ -13,10 +13,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if not importlib.util.find_spec("PySide6"):
     raise unittest.SkipTest("Install requirements-desktop.txt to run Qt integration tests")
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QApplication
 from ng_ui import Extractor, ROOT
-from ng_widgets import ArchivePanel, BiosPanel, Panel, theme
+from ng_widgets import COLORS, DARK, LIGHT, ArchivePanel, BiosPanel, Panel, theme
 
 
 class UITests(unittest.TestCase):
@@ -115,6 +115,44 @@ class UITests(unittest.TestCase):
         self.assertEqual(w.copied[0]["count"], 2)
         self.assertTrue((self.target / "extracted_neogeo_games/Arcade/gpilots.zip").exists())
         self.assertFalse(self.warnings)
+
+    def test_theme_follows_system_or_manual_choice(self):
+        class Hints:
+            scheme = Qt.ColorScheme.Unknown
+
+            def colorScheme(self):
+                return self.scheme
+
+        hints = Hints()
+        with patch.object(QApplication, "styleHints", return_value=hints):
+            for scheme, colors in ((Qt.ColorScheme.Unknown, LIGHT), (Qt.ColorScheme.Dark, DARK),
+                                   (Qt.ColorScheme.Light, LIGHT)):
+                hints.scheme = scheme
+                theme(self.app)
+                self.assertEqual(COLORS, colors)
+            hints.scheme = Qt.ColorScheme.Dark
+            theme(self.app, "light")
+            self.assertEqual(COLORS, LIGHT)
+        self.configure()
+        w = self.w
+        self.assertEqual(w.theme_mode, "system")
+        w.filter.setCurrentIndex(2)
+        for mode, colors in (("dark", DARK), ("light", LIGHT)):
+            picker = w.theme_pickers[1]
+            picker.setCurrentText(mode.title())
+            picker.activated.emit(picker.currentIndex())
+            self.assertEqual(COLORS, colors)
+            self.assertEqual(self.app.palette().window().color().name(), colors["window"])
+            self.assertIn(colors["muted"], w.details.toHtml())
+            self.assertEqual([p.currentText() for p in w.theme_pickers], [mode.title()] * 2)
+            self.assertEqual(self.settings.value("theme"), mode)
+        w.set_theme("dark")
+        again = Extractor(self.tool, self.settings)
+        self.addCleanup(again.deleteLater)
+        self.assertEqual(again.theme_pickers[0].currentText(), "Dark")
+        self.assertEqual(COLORS, DARK)
+        w.set_theme("system")
+        self.assertEqual(again.settings.value("theme"), "system")
 
     def test_shared_and_custom_bios(self):
         original = self.source / "sp_4s.bin"

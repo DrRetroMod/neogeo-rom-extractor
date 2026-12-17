@@ -1,8 +1,9 @@
 """Shared Qt presentation and confirmation panels for the desktop extractor."""
 from pathlib import Path
+from string import Template
 
-from PySide6.QtCore import Qt, QSize, QRect
-from PySide6.QtGui import QPainter, QColor, QFont, QFontMetrics, QPalette, QPixmap
+from PySide6.QtCore import QPoint, QRect, QSize, Qt
+from PySide6.QtGui import QPainter, QColor, QFont, QFontMetrics, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog,
     QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
@@ -10,69 +11,92 @@ from PySide6.QtWidgets import (
 )
 
 ROOT = Path(__file__).resolve().parent
-ORANGE = "#ff912f"
-MUTED = "#abb0bb"
-GREEN = "#55d68c"
-RED = "#ff7268"
-CSS = """
-QWidget {color:#f0f1f4; font-size:13px}
-QMainWindow, QDialog, QWidget#page, QWidget#body {background:#11141c}
-QFrame#sidebar {background:#1a1e28; border-right:1px solid #272b35}
-QFrame#activity {background:#0c0f16; border-top:1px solid #242833}
-QFrame#summary {background:#30231e}
-QFrame#card {background:#1d212b; border:1px solid #2d323f; border-radius:14px}
-QFrame#batch {background:#21252e; border-radius:10px}
+DARK = dict(
+    orange="#ff912f", muted="#abb0bb", green="#55d68c", red="#ff7268",
+    text="#f0f1f4", soft="#c3c7ce", window="#11141c", sidebar="#1a1e28", line="#272b35",
+    activity="#0c0f16", summary="#30231e", card="#1d212b", card_line="#2d323f", batch="#21252e",
+    control="#282c36", control_line="#313642", hover="#353945", hover_line="#494c54",
+    pressed="#3d424c", cancel="#ff948b", cancel_bg="#382126", off="#20232c", off_text="#777e8a",
+    field="#12151c", menu="#242932", menu_line="#424958", selected="#59402d", archives="#191d26",
+    archive_line="#303440", scroll="#414651", track="#4a3a31", row="#41444c", row_hover="#262a35",
+    placeholder="#969ca9")
+LIGHT = dict(
+    orange="#a84600", muted="#596170", green="#14703d", red="#b3261e",
+    text="#1b1f29", soft="#3f4654", window="#f7f8fa", sidebar="#eceef2", line="#d5d9e0",
+    activity="#eff1f4", summary="#ffecdb", card="#ffffff", card_line="#d5d9e0", batch="#e6e9ee",
+    control="#ffffff", control_line="#c3c8d2", hover="#f0f1f4", hover_line="#9aa1ae",
+    pressed="#e0e3e9", cancel="#b3261e", cancel_bg="#fde8e6", off="#e9ebef", off_text="#7c8390",
+    field="#ffffff", menu="#ffffff", menu_line="#c3c8d2", selected="#ffdcbd", archives="#ffffff",
+    archive_line="#e2e5ea", scroll="#b4bac5", track="#f0d3bb", row="#dde1e9", row_hover="#e4e7ed",
+    placeholder="#697180")
+# The colours in use. theme() updates this so painting code always reads the current set.
+COLORS = dict(DARK)
+CSS = Template("""
+QWidget {color:$text; font-size:13px}
+QMainWindow, QDialog, QWidget#page, QWidget#body {background:$window}
+QFrame#sidebar {background:$sidebar; border-right:1px solid $line}
+QFrame#activity {background:$activity; border-top:1px solid $line}
+QFrame#summary {background:$summary}
+QFrame#card {background:$card; border:1px solid $card_line; border-radius:14px}
+QFrame#batch {background:$batch; border-radius:10px}
 QLabel {background:transparent}
-QLabel#muted {color:#acb1bb}
-QLabel#orange {color:#ff963e; font-weight:600}
+QLabel#muted {color:$muted}
+QLabel#orange {color:$orange; font-weight:600}
 QLabel#heading {font-size:21px; font-weight:700}
 QLabel#brand {font-size:19px; font-weight:900; letter-spacing:2px}
 QLabel#big {font-size:28px; font-weight:700}
 QLabel#strong {font-weight:600}
-QPushButton, QComboBox, QLineEdit {background:#282c36; border:1px solid #313642;
-    padding:6px 11px; border-radius:8px; color:#ff993e; font-weight:500}
-QPushButton:hover,QComboBox:hover {background:#353945; border-color:#494c54}
-QPushButton:pressed {background:#3d424c}
+QPushButton, QComboBox, QLineEdit {background:$control; border:1px solid $control_line;
+    padding:6px 11px; border-radius:8px; color:$orange; font-weight:500}
+QPushButton:hover,QComboBox:hover {background:$hover; border-color:$hover_line}
+QPushButton:pressed {background:$pressed}
 QPushButton#primary {background:#ff902e; color:#11141c; font-weight:700; border:none;
     border-radius:16px; padding:9px 15px}
 QPushButton#primary:hover {background:#ffa550}
-QPushButton#cancel {color:#ff948b; background:#382126}
+QPushButton#cancel {color:$cancel; background:$cancel_bg}
 QPushButton#copy {font-size:12px; padding:3px 11px}
 QPushButton:disabled,QPushButton#primary:disabled,QCheckBox:disabled,QComboBox:disabled {
-    background:#20232c; color:#777e8a; border-color:#272b34}
-QLineEdit {background:#12151c; color:#eeeeef; font-weight:400; selection-background-color:#784328}
-QLineEdit:focus, QPushButton:focus, QComboBox:focus {border-color:#ff9434}
+    background:$off; color:$off_text; border-color:$line}
+QLineEdit {background:$field; color:$text; font-weight:400; selection-background-color:$selected;
+    selection-color:$text}
+QLineEdit:focus, QPushButton:focus, QComboBox:focus {border-color:$orange}
 QPushButton::menu-indicator {width:0}
 QComboBox {padding-right:18px}
-QMenu, QComboBox QAbstractItemView {background:#242932; color:#eee; border:1px solid #424958;
-    padding:5px; border-radius:6px; selection-background-color:#4a3b33}
+QComboBox::drop-down {border:0; width:20px}
+QMenu, QComboBox QAbstractItemView {background:$menu; color:$text; border:1px solid $menu_line;
+    padding:5px; border-radius:6px; selection-background-color:$selected; selection-color:$text}
 QMenu::item {padding:6px 16px}
-QMenu::item:selected {background:#59402d; border-radius:4px}
-QMenu::separator {height:1px; background:#414650; margin:4px}
-QListWidget, QTextBrowser, QPlainTextEdit {background:transparent; border:0; selection-background-color:#563e2c}
-QListWidget#archives {background:#191d26; border-radius:8px}
-QListWidget#archives::item {padding:8px; border-bottom:1px solid #303440}
+QMenu::item:selected {background:$selected; border-radius:4px}
+QMenu::separator {height:1px; background:$menu_line; margin:4px}
+QListWidget, QTextBrowser, QPlainTextEdit {background:transparent; border:0;
+    selection-background-color:$selected; selection-color:$text}
+QListWidget#archives {background:$archives; border-radius:8px}
+QListWidget#archives::item {padding:8px; border-bottom:1px solid $archive_line}
 QScrollBar:vertical {background:transparent; width:8px}
-QScrollBar::handle:vertical {background:#414651; min-height:28px; border-radius:4px}
+QScrollBar::handle:vertical {background:$scroll; min-height:28px; border-radius:4px}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {height:0}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {background:transparent}
-QProgressBar {background:#4a3a31; border:none; border-radius:4px; max-height:8px}
+QProgressBar {background:$track; border:none; border-radius:4px; max-height:8px}
 QProgressBar::chunk {background:#ff912f; border-radius:4px}
 QCheckBox {spacing:6px}
-QToolTip {color:#f9fafb; background:#252a33; padding:5px; border:1px solid #4a505e}
-"""
+QToolTip {color:$text; background:$menu; padding:5px; border:1px solid $menu_line}
+""")
 
 
-def theme(app):
+def theme(app, mode="system"):
+    """Apply "light", "dark" or "system". Light is used when the desktop states no preference."""
+    dark = mode == "dark" or (mode == "system" and
+                              app.styleHints().colorScheme() == Qt.ColorScheme.Dark)
+    COLORS.update(DARK if dark else LIGHT)
     app.setStyle("Fusion")
     palette = QPalette()
-    for key, value in dict(Window="#11141c", WindowText="#eeeeef", Button="#2b2f38",
-                           ButtonText="#efeff2", Text="#eeeeef", Base="#161922",
-                           PlaceholderText="#969ca9", Highlight=ORANGE,
-                           HighlightedText="#11141c", Link=ORANGE).items():
-        palette.setColor(getattr(QPalette.ColorRole, key), QColor(value))
+    for key, value in dict(Window="window", WindowText="text", Button="control",
+                           ButtonText="text", Text="text", Base="field",
+                           PlaceholderText="placeholder", Highlight="selected",
+                           HighlightedText="text", Link="orange").items():
+        palette.setColor(getattr(QPalette.ColorRole, key), QColor(COLORS[value]))
     app.setPalette(palette)
-    app.setStyleSheet(CSS)
+    app.setStyleSheet(CSS.substitute(COLORS))
 
 
 def box(name="", horizontal=False, margin=0, gap=10):
@@ -131,6 +155,18 @@ class PathLabel(QLabel):
         self.set_path(self.path)
 
 
+class DropDown(QComboBox):
+    """Draw the arrow here because styling the drop-down button removes Qt's own."""
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        pen = QPen(QColor(COLORS["orange" if self.isEnabled() else "off_text"]), 1.6)
+        painter.setPen(pen)
+        x, y = self.width() - 14, self.height() // 2
+        painter.drawPolyline([QPoint(x - 4, y - 2), QPoint(x, y + 2), QPoint(x + 4, y - 2)])
+
+
 def choose_folder(parent, current, title, save=False):
     options = QFileDialog.ShowDirsOnly
     if not save:
@@ -147,7 +183,7 @@ class GameRow(QStyledItemDelegate):
         painter.setRenderHint(QPainter.Antialiasing)
         rect = option.rect.adjusted(0, 1, -2, -1)
         if option.state & (QStyle.State_Selected | QStyle.State_MouseOver):
-            color = "#41444c" if option.state & QStyle.State_Selected else "#262a35"
+            color = COLORS["row" if option.state & QStyle.State_Selected else "row_hover"]
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(color))
             painter.drawRoundedRect(rect, 7, 7)
@@ -157,20 +193,20 @@ class GameRow(QStyledItemDelegate):
         font.setPixelSize(13)
         font.setWeight(QFont.DemiBold)
         painter.setFont(font)
-        painter.setPen(QColor("#eef0f5"))
+        painter.setPen(QColor(COLORS["text"]))
         text = QFontMetrics(font).elidedText(title, Qt.ElideRight, area.width())
         painter.drawText(area, Qt.AlignLeft | Qt.AlignTop, text)
         font.setPixelSize(11)
         painter.setFont(font)
         row = QRect(area.x(), area.bottom() - 21, area.width(), 20)
-        painter.setPen(QColor(color))
+        painter.setPen(QColor(COLORS[color]))
         painter.drawText(row, Qt.AlignRight | Qt.AlignVCenter, state)
         row.setRight(row.right() - QFontMetrics(font).horizontalAdvance(state) - 4)
-        painter.setPen(QColor(MUTED))
+        painter.setPen(QColor(COLORS["muted"]))
         painter.drawText(row, Qt.AlignLeft | Qt.AlignVCenter, rom)
         if archive:
             row.setLeft(row.left() + QFontMetrics(font).horizontalAdvance(rom) + 9)
-            painter.setPen(QColor(ORANGE))
+            painter.setPen(QColor(COLORS["orange"]))
             painter.drawText(row, Qt.AlignLeft | Qt.AlignVCenter, "Existing ZIP")
         painter.restore()
 
@@ -215,7 +251,7 @@ class ArchivePanel(Panel):
         super().__init__(parent, "Copy existing ZIPs", "Copy all eligible ZIPs", 665)
         self.rows = [inventory, detected]
         self.note("Copy ZIPs that came with your games without rebuilding ROMs. Extract all already copies ZIPs from top-level folders.")
-        self.scope = QComboBox()
+        self.scope = DropDown()
         self.scope.addItems(["Top-level folders", "Detected games only"])
         self.content.addWidget(self.scope)
         self.explain = label("", "", True)
@@ -246,7 +282,7 @@ class ArchivePanel(Panel):
             title = ("Copy" if dest else "Skipped") + "  ·  " + row["kind"]
             text = title + "\n" + row["path"] + "\n" + ("→ " + dest if dest else row["reason"])
             item = QListWidgetItem(text, self.list)
-            item.setForeground(QColor(ORANGE if dest else MUTED))
+            item.setForeground(QColor(COLORS["orange" if dest else "muted"]))
             item.setToolTip(text)
         if not rows:
             self.list.addItem("No eligible folders or recognised ROM ZIPs found.")

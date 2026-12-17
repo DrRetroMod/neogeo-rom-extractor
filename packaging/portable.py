@@ -11,6 +11,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 NAME = "Neo Geo Extractor"
+# Lets AppImageUpdate find the .zsync file attached to the latest release.
+UPDATE_INFO = ("gh-releases-zsync|DrRetroMod|neogeo-rom-extractor|latest|"
+               "Neo_Geo_ROM_Extractor-*x86_64.AppImage.zsync")
 RUNTIME = "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
 RUNTIME_HASH = "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
 
@@ -77,6 +80,21 @@ def check_glibc(appdir):
     print(f"Highest required glibc version in AppDir: {highest[0]}.{highest[1]}")
 
 
+def embed_update_info(runtime):
+    """Fill the space that the AppImage runtime reserves in its .upd_info section."""
+    sections = subprocess.check_output(["readelf", "--section-headers", "--wide", runtime], text=True)
+    found = re.search(r"\.upd_info\s+\S+\s+[0-9a-f]+\s+([0-9a-f]+)\s+([0-9a-f]+)", sections)
+    if not found:
+        raise ValueError("The AppImage runtime has no .upd_info section")
+    offset, size = (int(value, 16) for value in found.groups())
+    info = UPDATE_INFO.encode("ascii")
+    if len(info) >= size:
+        raise ValueError("The update information does not fit in the AppImage runtime")
+    with runtime.open("r+b") as stream:
+        stream.seek(offset)
+        stream.write(info.ljust(size, b"\0"))
+
+
 def appimage(work, appdir):
     # Type 2 AppImage = a runtime followed by a SquashFS filesystem.
     check_glibc(appdir)
@@ -84,6 +102,7 @@ def appimage(work, appdir):
     run("curl", "--fail", "--location", "--retry", "3", "-o", runtime, RUNTIME)
     if hashlib.sha256(runtime.read_bytes()).hexdigest() != RUNTIME_HASH:
         raise ValueError("Unexpected AppImage runtime checksum")
+    embed_update_info(runtime)
     (appdir / "AppRun").symlink_to("ng-extract")
     shutil.copy(ROOT / "NG-Extract.png", appdir / "ng-extract.png")
     (appdir / ".DirIcon").symlink_to("ng-extract.png")
@@ -92,12 +111,13 @@ def appimage(work, appdir):
         "Icon=ng-extract\nTerminal=false\nCategories=Utility;\n", encoding="utf-8")
     fs = work / "app.squashfs"
     run("mksquashfs", appdir, fs, "-noappend", "-all-root", "-comp", "zstd", "-no-progress")
-    image = DIST / "Neo_Geo_ROM_Extractor-1.3.2-x86_64.AppImage"
+    image = DIST / "Neo_Geo_ROM_Extractor-1.4.0-x86_64.AppImage"
     with image.open("wb") as out:
         for path in (runtime, fs):
             with path.open("rb") as part:
                 shutil.copyfileobj(part, out)
     image.chmod(0o755)
+    run("zsyncmake", "-u", image.name, "-o", f"{image}.zsync", image)
     return image
 
 
