@@ -147,6 +147,9 @@ class UITests(unittest.TestCase):
             self.assertEqual([p.currentText() for p in w.theme_pickers], [mode.title()] * 2)
             self.assertEqual(self.settings.value("theme"), mode)
         w.set_theme("dark")
+        # Without saved folders, the second window won't start a scan that outlives this test.
+        self.settings.remove("games")
+        self.settings.remove("save")
         again = Extractor(self.tool, self.settings)
         self.addCleanup(again.deleteLater)
         self.assertEqual(again.theme_pickers[0].currentText(), "Dark")

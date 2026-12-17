@@ -8,12 +8,11 @@ The [first desktop UI](https://github.com/DrRetroMod/neogeo-rom-extractor/tree/v
 
 ![The native macOS app with Crossed Swords selected in Your games](docs/screenshots/library.png)
 
-<details>
-<summary>Preview the Windows and Linux interface</summary>
+The Windows and Linux app has light and dark themes. It follows your desktop’s setting, or you can choose one yourself.
 
-![The shared Qt interface showing six games ready to extract, two bundled ROM ZIPs and the Include BIOS checkbox beside Extract all](docs/screenshots/desktop.png)
-
-</details>
+| Light | Dark |
+| --- | --- |
+| ![The Windows and Linux app in the light theme, with six games ready to extract](docs/screenshots/desktop-light.png) | ![The same window in the dark theme](docs/screenshots/desktop-dark.png) |
 
 *Screenshots use sample folders and placeholder files. The Windows and Linux previews were rendered offscreen. No games or BIOS files are included.*
 
@@ -128,7 +127,10 @@ If a game fails, check **Folders → project_files/backups** for earlier results
 
 Both scopes look for `neogeo.zip` anywhere under each candidate folder. **Copy ZIPs…** copies every ZIP in a qualifying folder, including unrelated archives. It copies game ZIPs as-is without verifying their contents and processes the bundled BIOS separately. Originals stay in place. In the preview below, Ghost Pilots qualifies and Last Resort is skipped.
 
-<img src="docs/screenshots/desktop-zips.png" width="665" alt="ZIP review with two eligible Ghost Pilots archives and the reason Last Resort was skipped">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-zips-dark.png">
+  <img src="docs/screenshots/desktop-zips-light.png" width="665" alt="ZIP review with two eligible Ghost Pilots archives and the reason Last Resort was skipped">
+</picture>
 
 <details>
 <summary>See the macOS ZIP review</summary>
