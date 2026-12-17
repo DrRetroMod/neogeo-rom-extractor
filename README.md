@@ -1,6 +1,6 @@
 # <img src="NG-Extract.png" alt="NG Extract" width="64" height="64" align="middle"> Neo Geo ROM Extractor
 
-**[v1.4.0](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.4.0) · One download per platform. No separate Python installation.**
+**[v1.5.0](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.5.0) · One download per platform. No separate Python installation.**
 
 The [first desktop UI](https://github.com/DrRetroMod/neogeo-rom-extractor/tree/v1.3.0) lets you rebuild MAME sets from [30 supported Neo Geo PC games](#currently-supported-games) you own, copy existing ZIPs and collect BIOS files. Choose your folders and follow each game’s progress in the sidebar.
 
@@ -20,9 +20,9 @@ The Windows and Linux app has light and dark themes. It follows your desktop’s
 
 | Platform | Download | How to open |
 | --- | --- | --- |
-| macOS 14+, Apple silicon | [macOS DMG](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.4.0/Neo-Geo-Extractor-macOS-arm64.dmg) | Open the disk image, drag **Neo Geo Extractor** to **Applications** and eject the image. |
-| Windows 10+, x64 | [Windows EXE](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.4.0/Neo-Geo-Extractor-Windows-x64.exe) | Save the executable where you want to keep it and double-click it. |
-| Linux desktop, x86-64 (glibc 2.35+) | [Linux AppImage](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.4.0/Neo_Geo_ROM_Extractor-1.4.0-x86_64.AppImage) | In file properties, allow execution as a program, then open the AppImage. |
+| macOS 14+, Apple silicon | [macOS DMG](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.5.0/Neo-Geo-Extractor-macOS-arm64.dmg) | Open the disk image, drag **Neo Geo Extractor** to **Applications** and eject the image. |
+| Windows 10+, x64 | [Windows EXE](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.5.0/Neo-Geo-Extractor-Windows-x64.exe) | Save the executable where you want to keep it and double-click it. |
+| Linux desktop, x86-64 (glibc 2.35+) | [Linux AppImage](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.5.0/Neo_Geo_ROM_Extractor-1.5.0-x86_64.AppImage) | In file properties, allow execution as a program, then open the AppImage. |
 
 > **Windows and Linux still need manual testing.** Automated checks run on Windows and Ubuntu 22.04. Please [report any problems](https://github.com/DrRetroMod/neogeo-rom-extractor/issues) with your OS version and the steps to reproduce them.
 
@@ -30,15 +30,15 @@ Each download includes the runtime and game modules. No support files need to si
 
 - **macOS** may block the app because it is ad-hoc signed and has not been notarized by Apple.
 - **Windows** may warn about the unsigned executable. It unpacks its runtime to a temporary folder on launch.
-- **Linux** targets Ubuntu 22.04 and compatible distributions with glibc 2.35 or later. It needs a graphical session, OpenGL and Qt-compatible X11 or Wayland libraries. If FUSE is unavailable, run `./Neo_Geo_ROM_Extractor-1.4.0-x86_64.AppImage --appimage-extract-and-run` from its directory.
+- **Linux** targets Ubuntu 22.04 and compatible distributions with glibc 2.35 or later. It needs a graphical session, OpenGL and Qt-compatible X11 or Wayland libraries. If FUSE is unavailable, run `./Neo_Geo_ROM_Extractor-1.5.0-x86_64.AppImage --appimage-extract-and-run` from its directory.
 
 **Theme** · On Windows and Linux, the app follows your desktop’s light or dark setting. To choose one yourself, set **Theme** to **Light** or **Dark** on the setup screen or at the bottom of the game list. Desktops that don’t report a preference get the light theme.
 
-**Updates** · The app checks GitHub for a new version when it opens. Nothing is downloaded until you choose **Update**. Each update must be signed with this project’s release key and match its signed checksum, or the app refuses to install it. Finish any extraction, then choose **Restart and update**. To turn the check off, use **Updates** below the game list on Windows and Linux, or the **Neo Geo Extractor** menu on macOS. v1.4.0 and earlier can’t update themselves, so download the next version yourself.
+**Updates** · The app checks GitHub for a new version when it opens. Nothing is downloaded until you choose **Update**. Each update must be signed with this project’s release key and match its signed checksum, or the app refuses to install it. Finish any extraction, then choose **Restart and update**. To turn the check off, use **Updates** below the game list on Windows and Linux, or the **Neo Geo Extractor** menu on macOS. v1.4.0 and earlier can’t update themselves, so download v1.5.0 yourself.
 
 **Upgrading from v1.3.0?** Keep the previous folder until you’ve checked `project_files/backups/`, `project_files/failed/` and `project_files/logs/` for anything you want to keep. The new app puts these folders under **Save folder**. It leaves earlier backups in place.
 
-[Release notes](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.4.0) · [SHA-256 checksums](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.4.0/SHA256SUMS.txt)
+[Release notes](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/tag/v1.5.0) · [SHA-256 checksums](https://github.com/DrRetroMod/neogeo-rom-extractor/releases/download/v1.5.0/SHA256SUMS.txt)
 
 ## First scan
 
@@ -199,8 +199,8 @@ Build on each target system using Python 3.13. The output goes into `dist/`.
 
 `ng_version.py` holds the version for every platform and the public half of the release key. The apps only install updates signed with the private half.
 
-1. Once, run `sh packaging/sign.sh keygen`. Commit the changed `ng_version.py` and back up the private key and its passphrase offline. If you lose either one, installed apps will reject every later update.
-2. Build all three downloads with that `ng_version.py` and put them in one folder.
+1. The private key is `~/.config/neogeo-rom-extractor/update.key`, made once by `sh packaging/sign.sh key`. Keep a copy somewhere safe and never commit it. Without it, installed apps can’t be sent updates.
+2. Build all three downloads with the `ng_version.py` that holds the matching public key and put them in one folder.
 3. Run `sh packaging/sign.sh sign FOLDER`, then attach the new `update.json` to the GitHub release with the downloads. Publish the release only after all files are attached.
 
 ## Currently Supported Games
@@ -265,7 +265,7 @@ Collection/
     └── extracted_bios/
 ```
 
-For the optional CLI, [download the source](https://github.com/DrRetroMod/neogeo-rom-extractor/archive/refs/tags/v1.4.0.zip) and use [Python](https://www.python.org/downloads/) 3.10 or newer. The CLI uses the standard library. In the directory containing `neogeo_extractor.py`, run `py neogeo_extractor.py` on Windows or `python3 neogeo_extractor.py` on macOS and Linux.
+For the optional CLI, [download the source](https://github.com/DrRetroMod/neogeo-rom-extractor/archive/refs/tags/v1.5.0.zip) and use [Python](https://www.python.org/downloads/) 3.10 or newer. The CLI uses the standard library. In the directory containing `neogeo_extractor.py`, run `py neogeo_extractor.py` on Windows or `python3 neogeo_extractor.py` on macOS and Linux.
 
 Run the command by itself to open the interactive menu, or append one option. For example, `python3 neogeo_extractor.py --dry-run` checks which games are available.
 

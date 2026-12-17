@@ -1,11 +1,13 @@
-"""Create the release signing key and sign the list of release downloads.
+"""Sign the list of release downloads, so installed apps accept them as updates.
 
-keygen         Make the key pair. Run this once.
 sign FOLDER    Write update.json for the three downloads in FOLDER.
 verify FOLDER  Check FOLDER against the public key built into the apps.
+key            Make the signing key if there isn't one yet.
+
+The key is ~/.config/neogeo-rom-extractor/update.key. Keep that file safe and never commit
+it: without it, installed copies can't be sent updates.
 """
 import base64
-import getpass
 import hashlib
 import json
 import os
@@ -17,7 +19,7 @@ from cryptography.hazmat.primitives import serialization as ser
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 ROOT = Path(__file__).resolve().parents[1]
-KEY = Path(os.environ.get("NEOGEO_SIGNING_KEY", Path.home() / ".config/neogeo-rom-extractor/release-key.pem"))
+KEY = Path(os.environ.get("NEOGEO_SIGNING_KEY", Path.home() / ".config/neogeo-rom-extractor/update.key"))
 VERSION_FILE = ROOT / "ng_version.py"
 
 
@@ -45,39 +47,35 @@ def public_text(key):
     return base64.b64encode(key.public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)).decode()
 
 
-def keygen():
+def signing_key():
+    """Load the private key. Make it the first time and give the apps its public half."""
+    public = setting("UPDATE_KEY")
     if KEY.exists():
-        sys.exit(f"A signing key already exists at {KEY}. Apps that trust it would reject a new one.")
-    if setting("UPDATE_KEY"):
-        sys.exit("The apps already have a public key. Restore your backup of the private key instead.")
-    phrase = getpass.getpass("Choose a passphrase for the signing key: ")
-    if len(phrase) < 12:
-        sys.exit("Use at least 12 characters.")
-    if getpass.getpass("Type it again: ") != phrase:
-        sys.exit("The passphrases don't match.")
-    key = Ed25519PrivateKey.generate()
-    KEY.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with open(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
-        stream.write(key.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.PKCS8,
-                                       ser.BestAvailableEncryption(phrase.encode())))
-    text = VERSION_FILE.read_text(encoding="utf-8")
-    VERSION_FILE.write_text(text.replace('UPDATE_KEY = ""', f'UPDATE_KEY = "{public_text(key.public_key())}"'),
-                            encoding="utf-8")
-    print(f"\nPrivate key: {KEY}\nBack it up offline with its passphrase. Never commit or share it.\n"
-          "The public key was added to ng_version.py. Commit that file.")
+        key = Ed25519PrivateKey.from_private_bytes(KEY.read_bytes())
+    elif public:
+        sys.exit(f"{KEY} is missing, but the apps already trust that key. Restore your copy of the file.")
+    else:
+        key = Ed25519PrivateKey.generate()
+        KEY.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with open(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+            stream.write(key.private_bytes(ser.Encoding.Raw, ser.PrivateFormat.Raw, ser.NoEncryption()))
+        print(f"Made a new signing key at {KEY}")
+    if not public:
+        public = public_text(key.public_key())
+        text = VERSION_FILE.read_text(encoding="utf-8")
+        VERSION_FILE.write_text(text.replace('UPDATE_KEY = ""', f'UPDATE_KEY = "{public}"'), encoding="utf-8")
+        print("Added the public key to ng_version.py. Build the downloads again before signing them.")
+    if public_text(key.public_key()) != public:
+        sys.exit("This signing key doesn't match the public key in ng_version.py.")
+    return key
 
 
 def sign(folder):
-    version, public = setting("VERSION"), setting("UPDATE_KEY")
-    payload = json.dumps(describe(folder, version), indent=1)
-    phrase = getpass.getpass("Signing key passphrase: ").encode()
-    try:
-        key = ser.load_pem_private_key(KEY.read_bytes(), phrase)
-    except ValueError:
-        sys.exit("Wrong passphrase, or the key file is damaged.")
-    if public_text(key.public_key()) != public:
-        sys.exit("This private key doesn't match the public key in ng_version.py.")
-    signature = base64.b64encode(key.sign(payload.encode())).decode()
+    if not setting("UPDATE_KEY"):
+        signing_key()
+        sys.exit("These downloads were built without the key, so they weren't signed.")
+    payload = json.dumps(describe(folder, setting("VERSION")), indent=1)
+    signature = base64.b64encode(signing_key().sign(payload.encode())).decode()
     (folder / "update.json").write_text(json.dumps({"payload": payload, "signature": signature}) + "\n",
                                         encoding="utf-8")
     verify(folder)
@@ -94,8 +92,8 @@ def verify(folder):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["keygen"]:
-        keygen()
+    if sys.argv[1:] == ["key"]:
+        signing_key()
     elif len(sys.argv) == 3 and sys.argv[1] in ("sign", "verify"):
         {"sign": sign, "verify": verify}[sys.argv[1]](Path(sys.argv[2]).resolve())
     else:

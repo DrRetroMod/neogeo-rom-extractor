@@ -150,21 +150,27 @@ class UpdateTests(unittest.TestCase):
         release.mkdir()
         for name in sign.downloads("1.5.0").values():
             (release / name).write_bytes(name.encode())
-        with patch.multiple(sign, KEY=key_file, VERSION_FILE=version_file), \
-                patch("getpass.getpass", return_value="a long passphrase"), patch("builtins.print"):
-            sign.keygen()
-            sign.sign(release)
+        with patch.multiple(sign, KEY=key_file, VERSION_FILE=version_file), patch("builtins.print"):
             with self.assertRaises(SystemExit):
-                sign.keygen()
+                sign.sign(release)  # Makes the key, but these files were built without it.
+            self.assertFalse((release / "update.json").exists())
             public = sign.setting("UPDATE_KEY")
+            sign.sign(release)
+            self.assertEqual(sign.setting("UPDATE_KEY"), public)
             found = read_manifest((release / "update.json").read_bytes(), public)
             self.assertEqual((found.version, found.name), ("1.5.0", sign.downloads("1.5.0")[PLATFORM]))
-            with patch("getpass.getpass", return_value="wrong"), self.assertRaises(SystemExit):
-                sign.sign(release)
             (release / found.name).write_bytes(b"changed")
             with self.assertRaises(SystemExit):
                 sign.verify(release)
-        self.assertIn(b"ENCRYPTED", key_file.read_bytes())
+            for wrong in (None, os.urandom(32)):  # A lost key or another project's key.
+                key_file.unlink(missing_ok=True)
+                if wrong:
+                    key_file.write_bytes(wrong)
+                with self.subTest(wrong), self.assertRaises(SystemExit):
+                    sign.sign(release)
+            key_file.unlink()
+            version_file.write_text('VERSION = "1.5.0"\nUPDATE_KEY = ""\n')
+            sign.signing_key()
         if os.name != "nt":
             self.assertEqual(key_file.stat().st_mode & 0o777, 0o600)
 

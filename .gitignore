@@ -36,3 +36,6 @@ scratch/neogeo_extractor copy.py
 
 # Portable desktop builds
 /dist/
+
+# Signing keys
+*.key
